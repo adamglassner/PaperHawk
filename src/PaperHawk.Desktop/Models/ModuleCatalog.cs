@@ -1,7 +1,7 @@
 namespace PaperHawk.Models;
 
 /// <summary>
-/// Every section of PaperHawk. Home, Viewer, Files and All tools have their own preview pages; everything else uses the
+/// Every section of PaperHawk. Each has its own page (see MainWindow.Show); sections still marked IsComingSoon use the
 /// generic ComingSoonView built from this data. Add a module here and it appears in the sidebar automatically.
 /// </summary>
 public static class ModuleCatalog
@@ -15,13 +15,13 @@ public static class ModuleCatalog
     public static readonly ModuleInfo Viewer = new()
     {
         Key = "viewer", Title = "Viewer", Glyph = Ic.Pdf, IsComingSoon = false,
-        Tagline = "Read the open PDF with thumbnails, bookmarks, zoom and comments.",
+        Tagline = "Read, search, comment on, fill in and sign the open PDF.",
     };
 
     public static readonly ModuleInfo Files = new()
     {
         Key = "files", Title = "Files", Glyph = Ic.Files, IsComingSoon = false,
-        Tagline = "Every PDF you've opened, starred, shared or scanned.",
+        Tagline = "Your recent PDFs and the built-in samples.",
     };
 
     public static readonly ModuleInfo Tools = new()
@@ -38,7 +38,7 @@ public static class ModuleCatalog
         Tools,
         new()
         {
-            Key = "edit", Title = "Edit PDF", Glyph = Ic.Edit,
+            Key = "edit", IsComingSoon = false, Title = "Edit PDF", Glyph = Ic.Edit,
             Tagline = "Change text and pictures right on the page.",
             Description = "Click any paragraph to fix a typo or rewrite it, and the text reflows around it in the same font. Move, resize and replace pictures, add links, and add headers, footers, page numbers and watermarks.",
             PrimaryAction = "Edit a PDF",
@@ -58,7 +58,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "fillsign", Title = "Fill & Sign", Glyph = Ic.Signature,
+            Key = "fillsign", IsComingSoon = false, Title = "Fill & Sign", Glyph = Ic.Signature,
             Tagline = "Fill in forms and sign documents without printing them.",
             Description = "Type into form fields, tick boxes and add your signature by typing, drawing or using a picture. Save your signature and initials to reuse, and send documents to others to sign, then follow who has signed.",
             PrimaryAction = "Fill in a form",
@@ -78,7 +78,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "organize", Title = "Organize pages", Glyph = Ic.Pages,
+            Key = "organize", IsComingSoon = false, Title = "Organize pages", Glyph = Ic.Pages,
             Tagline = "Reorder, rotate, delete, insert and split pages.",
             Description = "See every page as a thumbnail and drag them into the order you want. Rotate sideways pages, delete blank ones, insert pages from another PDF or a scan, and split a document into several files.",
             PrimaryAction = "Organize a PDF",
@@ -97,7 +97,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "combine", Title = "Combine files", Glyph = Ic.Combine,
+            Key = "combine", IsComingSoon = false, Title = "Combine files", Glyph = Ic.Combine,
             Tagline = "Merge PDFs, Office files and pictures into one PDF.",
             Description = "Add PDFs, WriteHawk and Word documents, spreadsheets, slides and pictures, put them in order, and PaperHawk turns them into a single PDF with bookmarks for each file.",
             PrimaryAction = "Add files",
@@ -115,7 +115,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "export", Title = "Export PDF", Glyph = Ic.Export,
+            Key = "export", IsComingSoon = false, Title = "Export PDF", Glyph = Ic.Export,
             Tagline = "Turn PDFs into Word, Excel, PowerPoint, pictures and more.",
             Description = "Convert a PDF into an editable document, spreadsheet or presentation that keeps the layout, or save its pages as pictures. Scanned PDFs are recognized first so their text can be edited.",
             PrimaryAction = "Export a PDF",
@@ -134,7 +134,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "create", Title = "Create PDF", Glyph = Ic.CreatePdf,
+            Key = "create", IsComingSoon = false, Title = "Create PDF", Glyph = Ic.CreatePdf,
             Tagline = "Make a PDF from any file, a scan, a web page or the clipboard.",
             Description = "Drop in a document, a spreadsheet, a picture or a web page and save it as a PDF. Print to the PaperHawk printer from any app, or start from a blank page.",
             PrimaryAction = "Create a PDF",
@@ -153,7 +153,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "protect", Title = "Protect", Glyph = Ic.Protect,
+            Key = "protect", IsComingSoon = false, Title = "Protect", Glyph = Ic.Protect,
             Tagline = "Passwords, permissions and redaction.",
             Description = "Add a password to open a PDF, or limit printing, copying and editing. Black out private details for good with redaction, and remove hidden information like metadata and comments before you share.",
             PrimaryAction = "Protect a PDF",
@@ -171,7 +171,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "scan", Title = "Scan & OCR", Glyph = Ic.Scan,
+            Key = "scan", IsComingSoon = false, Title = "Scan & OCR", Glyph = Ic.Scan,
             Tagline = "Scan paper and make scanned text searchable.",
             Description = "Scan straight into a PDF and let PaperHawk recognize the text (OCR), so scans can be searched, copied, read aloud and edited. Straighten crooked pages and clean up the background automatically.",
             PrimaryAction = "Scan a document",
@@ -191,7 +191,7 @@ public static class ModuleCatalog
 
     public static readonly ModuleInfo Settings = new()
     {
-        Key = "settings", Title = "Settings", Glyph = Ic.Settings,
+        Key = "settings", IsComingSoon = false, Title = "Settings", Glyph = Ic.Settings,
         Tagline = "Appearance, page display, default app and accessibility.",
         Description = "Choose light or dark mode, the default zoom and page layout, whether documents open where you left off, and make PaperHawk the default app for PDF files in Windows.",
         PrimaryAction = "Save",

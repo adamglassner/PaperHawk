@@ -53,6 +53,36 @@ public static class Screenshots
             await Capture(window, $"{n++:00}-viewer-guide-two-page-{m}");
             window.OpenDocument(SampleDocs.Receipt);
             await Capture(window, $"{n++:00}-viewer-scan-{m}");
+
+            // A real PDF (a PDF copy of a sample) with a highlight, in the viewer and on the tool pages.
+            try
+            {
+                var session = PdfSession.FromBytes(Printing.SampleToPdf(SampleDocs.QuickStart), "Guardrail EHS Quick Start");
+                session.Apply(b => PdfOps.AddAnnotations(b, [new NewAnnotation { Page = 0, Kind = MarkupKind.Highlight, Rects = [new Rect(120, 380, 560, 40)], Author = "Bytehawk Studio", Text = "Start here" },
+                    new NewAnnotation { Page = 0, Kind = MarkupKind.Note, Rects = [new Rect(720, 200, 26, 26)], Author = "Bytehawk Studio", Text = "Updated screenshot coming" }]), "Comments");
+                window.AddSession(session, show: true);
+                if (window.CurrentPage is ViewerView real)
+                {
+                    real.ShowRightPanel(RightPanel.Comments);
+                    await real.WaitForPagesAsync();
+                }
+                await Capture(window, $"{n++:00}-viewer-real-pdf-{m}");
+                foreach (var key in new[] { "organize", "edit", "fillsign", "protect", "export", "scan" })
+                {
+                    window.SetCurrentDocument(session.ToDocument());
+                    window.GoTo(key, force: true);
+                    await Task.Delay(400);
+                    await Capture(window, $"{n++:00}-{key}-real-pdf-{m}");
+                }
+                window.SetCurrentDocument(SampleDocs.All[0]);
+                window.Sessions.Remove(session);
+                session.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _failures++;
+                File.WriteAllText(Path.Combine(OutputFolder!, $"real-pdf-{m}.error.txt"), ex.ToString());
+            }
         }
         return _failures;
     }

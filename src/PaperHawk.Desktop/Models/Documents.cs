@@ -80,16 +80,33 @@ public sealed class Block
     public static Block Mono(params string[] lines) => new() { Kind = BlockKind.Mono, Items = lines };
 }
 
-public enum AnnotationKind { Highlight, Note }
+public enum AnnotationKind { Highlight, Note, Underline, StrikeOut, Ink, Shape, Other }
 
-/// <summary>A comment on a page: a highlight over a block (with an optional comment) or a sticky note beside it.</summary>
+/// <summary>A comment on a page. On sample pages it's a highlight over a block or a sticky note beside it; on real
+/// PDFs it's one of the file's annotations (highlight, note, drawing…).</summary>
 public sealed class Annotation
 {
     public required AnnotationKind Kind { get; init; }
     public required string Author { get; init; }
     public string Text { get; init; } = "";
-    /// <summary>Which block on the page it belongs to (index into <see cref="PdfPage.Blocks"/>).</summary>
-    public required int Block { get; init; }
+    /// <summary>Sample pages: which block it belongs to (index into <see cref="PdfPage.Blocks"/>). Real PDFs: -1.</summary>
+    public int Block { get; init; } = -1;
+    /// <summary>Real PDFs: where it is on the page, in page units.</summary>
+    public System.Windows.Rect Area { get; init; } = System.Windows.Rect.Empty;
+    /// <summary>Real PDFs: its position in the page's annotation list (for editing and deleting).</summary>
+    public int Index { get; init; } = -1;
+    /// <summary>Real PDFs: the text under a highlight, underline or strike-through.</summary>
+    public string Quote { get; init; } = "";
+    public string KindLabel => Kind switch
+    {
+        AnnotationKind.Highlight => "Highlight",
+        AnnotationKind.Note => "Sticky note",
+        AnnotationKind.Underline => "Underline",
+        AnnotationKind.StrikeOut => "Strike-through",
+        AnnotationKind.Ink => "Drawing",
+        AnnotationKind.Shape => "Shape",
+        _ => "Comment",
+    };
     public DateTime Date { get; init; }
     public string[] Replies { get; init; } = [];
     public PdfPage Page { get; internal set; } = null!;
@@ -98,14 +115,18 @@ public sealed class Annotation
 public sealed class PdfPage
 {
     public required int Number { get; init; }
-    public required Block[] Blocks { get; init; }
-    public Annotation[] Annotations { get; init; } = [];
+    /// <summary>Sample pages: the content. Real PDFs: empty (the page is drawn by pdfium).</summary>
+    public Block[] Blocks { get; init; } = [];
+    public List<Annotation> Annotations { get; init; } = [];
     public bool Landscape { get; init; }
+    /// <summary>Real PDFs: the page's size in page units, as shown.</summary>
+    public double? CustomWidth { get; init; }
+    public double? CustomHeight { get; init; }
     public PdfDocument Document { get; internal set; } = null!;
 
     /// <summary>Page size in device-independent pixels at 100% (US Letter: 8.5 × 11 in at 96 per inch).</summary>
-    public double Width => Landscape ? 1056 : 816;
-    public double Height => Landscape ? 816 : 1056;
+    public double Width => CustomWidth ?? (Landscape ? 1056 : 816);
+    public double Height => CustomHeight ?? (Landscape ? 816 : 1056);
 }
 
 /// <summary>A bookmark in the document outline.</summary>
@@ -139,15 +160,37 @@ public sealed class PdfDocument
     public string Security { get; init; } = "No security";
     public required PdfPage[] Pages { get; init; }
     public OutlineItem[] Outline { get; init; } = [];
+    /// <summary>Real PDFs: the open file (bytes, renderer, undo, saving). Null for the built-in samples.</summary>
+    public PaperHawk.Services.PdfSession? Session { get; init; }
+    public bool IsReal => Session != null;
+    /// <summary>Real PDFs: keywords from the document information.</summary>
+    public string Keywords { get; init; } = "";
 
     public IEnumerable<Annotation> Annotations => Pages.SelectMany(p => p.Annotations);
     public int CommentCount => Annotations.Count();
     public string SizeText => SizeKb >= 1024 ? $"{SizeKb / 1024:0.0} MB" : $"{SizeKb:0} KB";
     public string PageCountText => Pages.Length == 1 ? "1 page" : $"{Pages.Length} pages";
-    public string PageSizeText => Pages[0].Landscape ? "11 × 8.5 in (Letter, landscape)" : "8.5 × 11 in (Letter)";
+    public string PageSizeText
+    {
+        get
+        {
+            if (!IsReal) return Pages[0].Landscape ? "11 × 8.5 in (Letter, landscape)" : "8.5 × 11 in (Letter)";
+            double w = Pages[0].Width / 96, h = Pages[0].Height / 96;
+            string name = (Math.Round(Math.Min(w, h), 1), Math.Round(Math.Max(w, h), 1)) switch
+            {
+                (8.5, 11.0) => " (Letter)",
+                (8.5, 14.0) => " (Legal)",
+                (8.3, 11.7) => " (A4)",
+                (5.8, 8.3) => " (A5)",
+                (11.0, 17.0) => " (Tabloid)",
+                _ => "",
+            };
+            return $"{w:0.##} × {h:0.##} in{name}";
+        }
+    }
 
     /// <summary>Hooks every page and annotation back to its owner.</summary>
-    internal PdfDocument Link()
+    public PdfDocument Link()
     {
         foreach (var p in Pages)
         {

@@ -180,4 +180,43 @@ public static class Ui
         System.Windows.Automation.AutomationProperties.SetName(grid, "Search");
         return grid;
     }
+
+    /// <summary>A real search box: icon, placeholder and a TextBox.</summary>
+    public static Grid SearchField(string placeholder, out TextBox box, double width = double.NaN)
+    {
+        var grid = new Grid { Width = width };
+        var tb = new TextBox { Padding = new Thickness(32, 6, 10, 6), MinHeight = 34, VerticalContentAlignment = VerticalAlignment.Center };
+        var hint = Text(placeholder, muted: true);
+        hint.IsHitTestVisible = false;
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.Margin = new Thickness(34, 0, 10, 0);
+        tb.TextChanged += (_, _) => hint.Visibility = tb.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        grid.Children.Add(tb);
+        grid.Children.Add(hint);
+        grid.Children.Add(Icon(Ic.Search, 14, "Brush.TextMuted").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.VerticalAlignment = VerticalAlignment.Center; i.Margin = new Thickness(11, 0, 0, 0); i.IsHitTestVisible = false; }));
+        System.Windows.Automation.AutomationProperties.SetName(tb, placeholder);
+        box = tb;
+        return grid;
+    }
+
+    /// <summary>A small icon button that runs an action.</summary>
+    public static Button IconAction(string glyph, string tip, Action click, double size = 15)
+    {
+        var b = new Button { Style = S("BaseButton"), Padding = new Thickness(7), MinHeight = 32, MinWidth = 32, ToolTip = tip, Content = Icon(glyph, size) };
+        b.Click += (_, _) => click();
+        System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        return b;
+    }
+
+    /// <summary>A button with an icon and a label.</summary>
+    public static Button LabeledButton(string label, string? glyph, Action click, string style = "GhostButton")
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (glyph != null) row.Children.Add(Icon(glyph, 15).Also(i => i.Margin = new Thickness(0, 0, 8, 0)));
+        row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        var b = new Button { Style = S(style), Content = row };
+        b.Click += (_, _) => click();
+        System.Windows.Automation.AutomationProperties.SetName(b, label);
+        return b;
+    }
 }

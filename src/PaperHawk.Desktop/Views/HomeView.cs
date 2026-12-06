@@ -16,9 +16,11 @@ public sealed class HomeView : UserControl
         root.Children.Add(Hero());
 
         root.Children.Add(SectionHeader("Continue reading", "All files", () => MainWindow.Instance?.GoTo("files")));
-        var recent = SampleDocs.Recent.Take(4).ToList();
-        var cards = new UniformGrid { Columns = recent.Count, Margin = new Thickness(0, 0, -14, 22) };
-        foreach (var d in recent) cards.Children.Add(DocCard(d).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
+        var real = App.Settings.RecentFiles.Where(r => r.Exists).Take(4).ToList();
+        var samples = SampleDocs.Recent.Take(4 - real.Count).ToList();
+        var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -14, 22) };
+        foreach (var r in real) cards.Children.Add(FileCard(r).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
+        foreach (var d in samples) cards.Children.Add(DocCard(d).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
         root.Children.Add(cards);
 
         var mid = new Grid { Margin = new Thickness(0, 0, 0, 18) };
@@ -41,7 +43,7 @@ public sealed class HomeView : UserControl
         var dock = new DockPanel();
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(HeroAction(Ic.Files, "Open file", () => Toaster.Soon("Opening your own PDF files")));
+        actions.Children.Add(HeroAction(Ic.Files, "Open file", FileActions.OpenWithDialog));
         actions.Children.Add(HeroAction(Ic.CreatePdf, "Create PDF", () => MainWindow.Instance?.GoTo("create")));
         actions.Children.Add(HeroAction(Ic.Combine, "Combine files", () => MainWindow.Instance?.GoTo("combine")));
         actions.Children.Add(HeroAction(Ic.Signature, "Fill & Sign", () => MainWindow.Instance?.GoTo("fillsign")));
@@ -58,7 +60,9 @@ public sealed class HomeView : UserControl
         int comments = SampleDocs.All.Sum(d => d.CommentCount);
         int toSign = SampleDocs.All.Count(d => d.NeedsSignature);
         text.Children.Add(Ui.Text($"{DateTime.Now:dddd, MMMM d}", size: 14, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
-        text.Children.Add(Ui.Text($"{SampleDocs.All.Length} sample documents · {comments} comments · {toSign} waiting for a signature", size: 13, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 3, 0, 0)));
+        int open = MainWindow.Instance?.Sessions.Count ?? 0;
+        string line = open > 0 ? $"{open} PDF{(open == 1 ? "" : "s")} open · drop more anywhere in this window" : "Open a PDF, or drop one anywhere in this window";
+        text.Children.Add(Ui.Text(line, size: 13, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 3, 0, 0)));
         dock.Children.Add(text);
         hero.Child = dock;
         return hero;
@@ -119,6 +123,55 @@ public sealed class HomeView : UserControl
         var button = new Button { Style = Ui.S("CardButton"), Content = new Border { Style = Ui.S("Card"), Padding = new Thickness(14, 14, 14, 14), Child = sp }, ToolTip = $"Open on page {d.LastPage}" };
         button.Click += (_, _) => MainWindow.Instance?.OpenDocument(d, d.LastPage);
         System.Windows.Automation.AutomationProperties.SetName(button, d.Title);
+        return button;
+    }
+
+    /// <summary>A recent PDF from disk: first-page picture (drawn in the background), name and where you left off.</summary>
+    private static FrameworkElement FileCard(RecentFile r)
+    {
+        var sp = new StackPanel();
+        var preview = new Border { Height = 150, CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 14) };
+        preview.SetResourceReference(Border.BackgroundProperty, "Brush.Canvas");
+        var picture = new System.Windows.Controls.Image { Width = 110, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 0, 0), Stretch = System.Windows.Media.Stretch.Uniform };
+        var paper = new Border { Background = System.Windows.Media.Brushes.White, Child = picture, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 0, 0),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 1.5, Opacity = 0.2, Direction = 270 } };
+        picture.Margin = new Thickness(0);
+        var icon = Ui.Icon(Ic.Pdf, 38, "Brush.Accent", true).Also(i => { i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center; });
+        var grid = new Grid();
+        grid.Children.Add(icon);
+        grid.Children.Add(paper);
+        paper.Visibility = Visibility.Collapsed;
+        preview.Child = grid;
+        sp.Children.Add(preview);
+        var path = r.Path;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var bytes = System.IO.File.ReadAllBytes(path);
+                if (bytes.Length > 60_000_000 || PdfFile.NeedsPassword(bytes)) return null;
+                using var file = PdfFile.Load(bytes);
+                return file.Render(0, 0.3, onWhite: true);
+            }
+            catch { return null; }
+        }).ContinueWith(t =>
+        {
+            if (t.Result is { } bmp) { picture.Source = bmp; paper.Visibility = Visibility.Visible; icon.Visibility = Visibility.Collapsed; }
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        top.Children.Add(Ui.Icon(Ic.Pdf, 12, "Brush.Accent", true).Also(x => { x.Margin = new Thickness(0, 0, 7, 0); DockPanel.SetDock(x, Dock.Left); }));
+        top.Children.Add(Ui.Text("PDF", muted: true, size: 11.5));
+        sp.Children.Add(top);
+        sp.Children.Add(Ui.Text(System.IO.Path.GetFileNameWithoutExtension(path), size: 14.5, weight: FontWeights.SemiBold).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+        sp.Children.Add(Ui.Text(System.IO.Path.GetDirectoryName(path) ?? "", muted: true, size: 11.5).Also(t => { t.Margin = new Thickness(0, 2, 0, 10); t.TextTrimming = TextTrimming.CharacterEllipsis; }));
+        var foot = new DockPanel();
+        foot.Children.Add(Ui.Text(When.Ago(r.Opened), muted: true, size: 11.5).Also(t => DockPanel.SetDock(t, Dock.Right)));
+        foot.Children.Add(Ui.Text($"Page {r.LastPage}", size: 11.5, brushKey: "Brush.Accent"));
+        sp.Children.Add(foot);
+        var button = new Button { Style = Ui.S("CardButton"), Content = new Border { Style = Ui.S("Card"), Padding = new Thickness(14, 14, 14, 14), Child = sp }, ToolTip = path };
+        button.Click += (_, _) => FileActions.OpenPath(path);
+        System.Windows.Automation.AutomationProperties.SetName(button, System.IO.Path.GetFileName(path));
         return button;
     }
 
@@ -190,7 +243,7 @@ public sealed class HomeView : UserControl
         foreach (var name in picks)
         {
             var tool = ToolsView.Groups.SelectMany(g => g.Tools).First(t => t.Name == name);
-            sp.Children.Add(Row(tool.Glyph, "Brush.Accent", tool.Name, tool.Description, "Soon", () => ToolsView.Open(tool)));
+            sp.Children.Add(Row(tool.Glyph, "Brush.Accent", tool.Name, tool.Description, "Open", () => ToolsView.Open(tool)));
         }
         return Ui.Card(sp);
     }

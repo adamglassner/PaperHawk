@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- Windows 10 SDK target for the built-in Windows OCR and voices (Scan & OCR, Read aloud). -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,9 +14,9 @@
     <Product>PaperHawk</Product>
     <Company>Bytehawk Studio</Company>
     <Authors>Bytehawk Studio</Authors>
-    <Description>PaperHawk: view, comment on, sign and edit PDF files.</Description>
+    <Description>PaperHawk: view, comment on, sign, organize, convert and protect PDF files.</Description>
     <!-- Releasing: change this and push to main. CI builds, tests and publishes GitHub Release v<Version>. -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Copyright>© 2026 Bytehawk Studio</Copyright>
     <!-- Lets the project at least restore/compile on non-Windows machines; the app itself is Windows-only. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -26,6 +28,12 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- pdfium (via Docnet.Core, BSD/Apache) draws pages and reads their text; PDFsharp (MIT) changes and writes PDFs. -->
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+    <PackageReference Include="PDFsharp-WPF" Version="6.1.1" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\paperhawk.ico" />

@@ -16,6 +16,14 @@ public sealed class RenderedPage
     public required PdfPage Page { get; init; }
     public required Border Paper { get; init; }
     public Dictionary<Annotation, Border> Marks { get; } = [];
+    /// <summary>Sample pages: the wrapper around each block (search highlights).</summary>
+    public List<Border> BlockWraps { get; } = [];
+    /// <summary>Real PDFs: the page picture, filled in when the page comes into view.</summary>
+    public Image? Picture { get; init; }
+    /// <summary>The pixels-per-point the picture was drawn at (0: not drawn yet).</summary>
+    public double PictureScale { get; set; }
+    /// <summary>Layer on top of the page, in page units: search hits, selection, comment hit areas, placement previews.</summary>
+    public required Canvas Overlay { get; init; }
 }
 
 /// <summary>
@@ -52,6 +60,7 @@ public static class PageRenderer
     public static RenderedPage Render(PdfPage page, bool interactive, Action<Annotation>? onAnnotation = null)
     {
         var doc = page.Document;
+        if (doc.IsReal) return RenderReal(page, interactive);
         var accent = B(doc.Color);
         var paper = new Border
         {
@@ -62,7 +71,8 @@ public static class PageRenderer
             SnapsToDevicePixels = true,
             IsHitTestVisible = interactive,
         };
-        var result = new RenderedPage { Page = page, Paper = paper };
+        var overlay = new Canvas { Width = page.Width, Height = page.Height, IsHitTestVisible = interactive, Background = Brushes.Transparent };
+        var result = new RenderedPage { Page = page, Paper = paper, Overlay = overlay };
 
         var layer = new Grid();
         var content = new StackPanel { Margin = new Thickness(MarginX, 84, MarginX, 70) };
@@ -85,6 +95,7 @@ public static class PageRenderer
                 Background = Brushes.Transparent,
             };
             UIElement row = wrap;
+            result.BlockWraps.Add(wrap);
             foreach (var a in notes)
             {
                 result.Marks[a] = wrap;
@@ -135,8 +146,24 @@ public static class PageRenderer
             footer.Children.Add(new TextBlock { Text = doc.Title, FontSize = 11, Foreground = Muted, FontFamily = new FontFamily(doc.Font), TextTrimming = TextTrimming.CharacterEllipsis });
             layer.Children.Add(footer);
         }
+        layer.Children.Add(overlay);
         paper.Child = layer;
         return result;
+    }
+
+    /// <summary>A real PDF page: a picture (drawn later, when it comes into view) under the overlay layer.</summary>
+    private static RenderedPage RenderReal(PdfPage page, bool interactive)
+    {
+        var paper = new Border { Width = page.Width, Height = page.Height, Background = Brushes.White, ClipToBounds = true, SnapsToDevicePixels = true, IsHitTestVisible = interactive };
+        var picture = new Image { Width = page.Width, Height = page.Height, Stretch = Stretch.Fill };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        var overlay = new Canvas { Width = page.Width, Height = page.Height, IsHitTestVisible = interactive, Background = Brushes.Transparent };
+        var grid = new Grid();
+        grid.Children.Add(picture);
+        grid.Children.Add(overlay);
+        paper.Child = grid;
+        System.Windows.Automation.AutomationProperties.SetName(paper, $"Page {page.Number}");
+        return new RenderedPage { Page = page, Paper = paper, Picture = picture, Overlay = overlay };
     }
 
     private static ToolTip Tip(Annotation a) => new()

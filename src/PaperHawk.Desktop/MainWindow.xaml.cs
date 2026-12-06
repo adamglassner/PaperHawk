@@ -24,6 +24,15 @@ public partial class MainWindow : Window
     /// <summary>The document the Viewer shows.</summary>
     public PdfDocument CurrentDocument { get; private set; } = SampleDocs.Recent.First();
 
+    /// <summary>The page the viewer was last on (for tools like Export's "current page").</summary>
+    public int LastViewerPage { get; set; } = 1;
+
+    /// <summary>PDFs open in this window (newest first).</summary>
+    public List<PdfSession> Sessions { get; } = [];
+
+    /// <summary>Files to open once the window is up (from the command line or a second launch).</summary>
+    public static List<string> PendingFiles { get; } = [];
+
     public MainWindow()
     {
         InitializeComponent();
@@ -44,7 +53,84 @@ public partial class MainWindow : Window
             if (Screenshots.IsRunning) { Application.Current.Shutdown(await Screenshots.RunAsync(this)); return; }
         };
 
+        AllowDrop = true;
+        DragOver += OnDragOver;
+        Drop += OnDrop;
+        Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(OpenPendingFiles), DispatcherPriority.Background);
+
         GoTo(App.StartPage ?? "home");
+    }
+
+    // ----- Open documents -----
+
+    /// <summary>Opens files passed on the command line, by Explorer or by a second launch.</summary>
+    public void OpenPendingFiles()
+    {
+        if (SelfTest.IsRunning || Screenshots.IsRunning) return;
+        var files = PendingFiles.ToList();
+        PendingFiles.Clear();
+        foreach (var f in files) FileActions.OpenPath(f);
+    }
+
+    /// <summary>Adds an open PDF (and shows it unless <paramref name="show"/> is false).</summary>
+    public void AddSession(PdfSession session, bool show)
+    {
+        if (!Sessions.Contains(session)) Sessions.Insert(0, session);
+        session.Changed -= OnSessionChanged;
+        session.Changed += OnSessionChanged;
+        if (session.FilePath != null) App.Settings.Remember(session.FilePath, App.Settings.FindRecent(session.FilePath)?.LastPage ?? 1);
+        if (show) OpenDocument(session.ToDocument());
+        BuildRecentList();
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e) => BuildRecentList();
+
+    /// <summary>The page a session's document is showing (for remembering where you left off).</summary>
+    public int CurrentPageOf(PdfSession session) => CurrentPage is ViewerView v && v.Session == session ? v.CurrentPage : 1;
+
+    /// <summary>Closes a PDF (asking to save changes). Returns false when cancelled.</summary>
+    public bool CloseDocument(PdfDocument document)
+    {
+        if (document.Session is not { } session) return true;
+        if (!FileActions.ConfirmClose(session)) return false;
+        if (session.FilePath != null) App.Settings.Remember(session.FilePath, CurrentPageOf(session));
+        Sessions.Remove(session);
+        session.Changed -= OnSessionChanged;
+        bool showing = CurrentDocument.Session == session;
+        session.Dispose();
+        if (showing)
+        {
+            CurrentDocument = Sessions.Count > 0 ? Sessions[0].ToDocument() : SampleDocs.Recent.First();
+            if (_currentKey == "viewer") OpenDocument(CurrentDocument); else BuildRecentList();
+        }
+        else BuildRecentList();
+        return true;
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+        var pdfs = files.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)).ToList();
+        var images = files.Where(FileActions.IsImage).ToList();
+        if (_currentKey == "combine" && CurrentPage is CombineView combine) { combine.AddFiles(files); return; }
+        foreach (var f in pdfs) FileActions.OpenPath(f);
+        if (images.Count > 0)
+        {
+            try
+            {
+                var bytes = PdfOps.FromImages(images.Select(System.IO.File.ReadAllBytes));
+                AddSession(PdfSession.FromBytes(bytes, System.IO.Path.GetFileNameWithoutExtension(images[0])), show: true);
+                Toaster.Show(images.Count == 1 ? "Made a PDF from the picture. Save it to keep it." : $"Made a PDF from {images.Count} pictures. Save it to keep it.");
+            }
+            catch (Exception ex) { HawkDialog.Error("Couldn't make a PDF from those pictures", ex.Message); }
+        }
+        if (pdfs.Count == 0 && images.Count == 0) Toaster.Show("PaperHawk opens PDFs and pictures.");
     }
 
     // ----- Navigation -----
@@ -94,6 +180,15 @@ public partial class MainWindow : Window
             "viewer" => new ViewerView(CurrentDocument, pageNumber, panel),
             "files" => new FilesView(),
             "tools" => new ToolsView(),
+            "edit" => new EditView(),
+            "fillsign" => new FillSignView(),
+            "organize" => new OrganizeView(),
+            "combine" => new CombineView(),
+            "export" => new ExportView(),
+            "create" => new CreateView(),
+            "protect" => new ProtectView(),
+            "scan" => new ScanView(),
+            "settings" => new SettingsView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -159,27 +254,50 @@ public partial class MainWindow : Window
     private void BuildRecentList()
     {
         RecentList.Children.Clear();
-        foreach (var doc in SampleDocs.Recent.Take(5))
+        int shown = 0;
+        foreach (var session in Sessions.Take(4))
+        {
+            bool current = CurrentDocument.Session == session && _currentKey == "viewer";
+            var target = session;
+            AddRecentRow(Ic.Pdf, null, (session.IsDirty ? "• " : "") + System.IO.Path.GetFileNameWithoutExtension(session.FileName), session.File.PageCount.ToString(),
+                session.FilePath ?? "Not saved yet", current, () => OpenDocument(target.ToDocument()));
+            shown++;
+        }
+        foreach (var r in App.Settings.RecentFiles.Where(r => Sessions.All(s => !string.Equals(s.FilePath, r.Path, StringComparison.OrdinalIgnoreCase))).Take(Math.Max(0, 4 - shown)))
+        {
+            var path = r.Path;
+            AddRecentRow(Ic.Document, null, System.IO.Path.GetFileNameWithoutExtension(path), "", $"{path}\nOpened {When.Ago(r.Opened).ToLowerInvariant()}", false, () => FileActions.OpenPath(path));
+            shown++;
+        }
+        foreach (var doc in SampleDocs.Recent.Take(Math.Max(2, 6 - shown)))
         {
             bool current = doc == CurrentDocument && _currentKey == "viewer";
-            var row = new DockPanel();
-            var pages = new TextBlock { Text = doc.Pages.Length.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, ToolTip = doc.PageCountText };
-            pages.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
-            DockPanel.SetDock(pages, Dock.Right);
-            row.Children.Add(pages);
-            row.Children.Add(new Border { Width = 18, Margin = new Thickness(0, 0, 12, 0), Child = Ui.Dot(doc.Color, 10).Also(d => d.HorizontalAlignment = HorizontalAlignment.Center) });
-            row.Children.Add(new TextBlock { Text = doc.Title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal });
-            var b = new Button
-            {
-                Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(14, 8, 14, 8),
-                ToolTip = $"{doc.FileName}\n{doc.Kind} · {doc.PageCountText} · opened {When.Ago(doc.LastOpened).ToLowerInvariant()}",
-            };
-            if (current) b.SetResourceReference(BackgroundProperty, "Brush.SidebarSelected");
-            System.Windows.Automation.AutomationProperties.SetName(b, doc.Title);
-            b.Click += (_, _) => OpenDocument(doc);
-            RecentList.Children.Add(b);
+            var target = doc;
+            AddRecentRow(null, doc.Color, doc.Title, doc.Pages.Length.ToString(), $"{doc.FileName} (sample)\n{doc.Kind} · {doc.PageCountText}", current, () => OpenDocument(target));
         }
+    }
+
+    private void AddRecentRow(string? glyph, string? dot, string title, string right, string tip, bool current, Action open)
+    {
+        var row = new DockPanel();
+        var count = new TextBlock { Text = right, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        count.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+        DockPanel.SetDock(count, Dock.Right);
+        row.Children.Add(count);
+        FrameworkElement mark = dot != null
+            ? Ui.Dot(dot, 10).Also(d => d.HorizontalAlignment = HorizontalAlignment.Center)
+            : Ui.Icon(glyph ?? Ic.Pdf, 15, "Brush.Highlight", filled: true).Also(i => i.HorizontalAlignment = HorizontalAlignment.Center);
+        row.Children.Add(new Border { Width = 18, Margin = new Thickness(0, 0, 12, 0), Child = mark });
+        row.Children.Add(new TextBlock { Text = title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal });
+        var b = new Button
+        {
+            Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(14, 8, 14, 8), ToolTip = tip,
+        };
+        if (current) b.SetResourceReference(BackgroundProperty, "Brush.SidebarSelected");
+        System.Windows.Automation.AutomationProperties.SetName(b, title);
+        b.Click += (_, _) => open();
+        RecentList.Children.Add(b);
     }
 
     // ----- Sidebar buttons -----
@@ -193,21 +311,29 @@ public partial class MainWindow : Window
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Add("Open a PDF file…   Ctrl+O", () => Toaster.Soon("Opening your own PDF files"));
-        Add("Create a PDF from a file", () => GoTo("create"));
+        Add("Open a PDF file…   Ctrl+O", FileActions.OpenWithDialog);
+        Add("Create a PDF from pictures or text", () => GoTo("create"));
         Add("Combine files into a PDF", () => GoTo("combine"));
-        Add("Scan a document", () => GoTo("scan"));
-        menu.Items.Add(new Separator());
-        foreach (var doc in SampleDocs.Recent)
+        Add("Recognize text in a scan", () => GoTo("scan"));
+        var recent = App.Settings.RecentFiles.Where(r => r.Exists).Take(6).ToList();
+        if (recent.Count > 0) menu.Items.Add(new Separator());
+        foreach (var r in recent)
         {
-            var target = doc;
-            Add(doc.FileName, () => OpenDocument(target));
+            var path = r.Path;
+            Add(System.IO.Path.GetFileName(path), () => FileActions.OpenPath(path));
         }
         menu.IsOpen = true;
     }
 
     private void AllFiles_Click(object sender, RoutedEventArgs e) => GoTo("files");
-    private void Search_Click(object sender, MouseButtonEventArgs e) => Toaster.Soon("Search");
+    private void Search_Click(object sender, MouseButtonEventArgs e) => FocusFind();
+
+    /// <summary>Ctrl+F outside the viewer opens the current document in the viewer with Find ready.</summary>
+    private void FocusFind()
+    {
+        if (CurrentPage is not ViewerView) OpenDocument(CurrentDocument);
+        if (CurrentPage is ViewerView v) Dispatcher.BeginInvoke(new Action(() => v.FocusSearch()), DispatcherPriority.Loaded);
+    }
     private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");
     private void Theme_Click(object sender, RoutedEventArgs e) => App.SetThemePreference(App.IsDark ? AppTheme.Light : AppTheme.Dark);
 
@@ -217,9 +343,9 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.O: Toaster.Soon("Opening your own PDF files"); e.Handled = true; break;
-                case Key.P: Toaster.Soon("Printing"); e.Handled = true; break;
-                case Key.F: Toaster.Soon("Search"); e.Handled = true; break;
+                case Key.O: FileActions.OpenWithDialog(); e.Handled = true; break;
+                case Key.P when CurrentPage is not ViewerView: Printing.Print(CurrentDocument, 1); e.Handled = true; break;
+                case Key.F when CurrentPage is not ViewerView: FocusFind(); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
             }
         }
@@ -287,6 +413,16 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        ReadAloud.Stop();
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning)
+        {
+            foreach (var session in Sessions.Where(x => x.IsDirty).ToList())
+            {
+                OpenDocument(session.ToDocument());
+                if (!FileActions.ConfirmClose(session)) { e.Cancel = true; return; }
+            }
+            if (CurrentPage is ViewerView v && v.Session is { FilePath: { } path }) App.Settings.Remember(path, v.CurrentPage);
+        }
         var s = App.Settings;
         var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;

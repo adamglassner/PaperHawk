@@ -40,6 +40,8 @@ public partial class App : Application
             if (e.Args[i] == "--screenshots") Screenshots.OutputFolder = e.Args[i + 1];
             if (e.Args[i] == "--page") StartPage = e.Args[i + 1].ToLowerInvariant();
         }
+        // PDFs and pictures passed by Explorer ("Open with", double-click) or on the command line.
+        var files = e.Args.Where(a => !a.StartsWith("--", StringComparison.Ordinal) && System.IO.File.Exists(a)).Select(a => System.IO.Path.GetFullPath(a)).ToList();
 
         // One PaperHawk at a time: a second launch brings the running one to the front.
         if (!SelfTest.IsRunning && !Screenshots.IsRunning)
@@ -48,6 +50,16 @@ public partial class App : Application
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PaperHawk.Show");
             if (!first)
             {
+                // Hand the files to the PaperHawk that's already running.
+                if (files.Count > 0)
+                {
+                    try
+                    {
+                        System.IO.Directory.CreateDirectory(AppSettings.Root);
+                        System.IO.File.AppendAllLines(OpenRequestFile, files);
+                    }
+                    catch { /* it will just come to the front */ }
+                }
                 _showSignal.Set();
                 Shutdown();
                 return;
@@ -55,12 +67,25 @@ public partial class App : Application
             var listener = new Thread(() =>
             {
                 while (_showSignal.WaitOne())
-                    Current.Dispatcher.BeginInvoke(() => PaperHawk.MainWindow.Instance?.BringToFront());
+                    Current.Dispatcher.BeginInvoke(() =>
+                    {
+                        PaperHawk.MainWindow.Instance?.BringToFront();
+                        try
+                        {
+                            if (!System.IO.File.Exists(OpenRequestFile)) return;
+                            var requested = System.IO.File.ReadAllLines(OpenRequestFile);
+                            System.IO.File.Delete(OpenRequestFile);
+                            PaperHawk.MainWindow.PendingFiles.AddRange(requested.Where(l => l.Length > 0));
+                            PaperHawk.MainWindow.Instance?.OpenPendingFiles();
+                        }
+                        catch { /* ignore */ }
+                    });
             }) { IsBackground = true, Name = "PaperHawk show listener" };
             listener.Start();
         }
 
         Settings = AppSettings.Load();
+        PaperHawk.MainWindow.PendingFiles.AddRange(files);
         ApplyTheme(Settings.Theme);
 
         // Last-resort safety net: report unexpected errors instead of closing the app.
@@ -83,6 +108,8 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
     }
+
+    private static string OpenRequestFile => System.IO.Path.Combine(AppSettings.Root, "open-request.txt");
 
     protected override void OnExit(ExitEventArgs e)
     {

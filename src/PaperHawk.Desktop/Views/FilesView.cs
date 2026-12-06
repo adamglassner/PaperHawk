@@ -51,6 +51,8 @@ public sealed class FilesView : UserControl
     {
         var root = new StackPanel();
         root.Children.Add(Header());
+        root.Children.Add(RecentFiles());
+        root.Children.Add(new TextBlock { Text = "SAMPLE DOCUMENTS", Style = Ui.S("SectionLabel"), Margin = new Thickness(2, 6, 0, 10) });
         root.Children.Add(_kpis);
         root.Children.Add(Filters());
         var table = new StackPanel();
@@ -74,8 +76,8 @@ public sealed class FilesView : UserControl
     {
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        buttons.Children.Add(Ui.SoonButton("Folders", Ic.Folder, "New folder").Also(b => b.Margin = new Thickness(0, 0, 8, 0)));
-        buttons.Children.Add(Ui.SoonButton("Opening your own PDF files", Ic.Files, "Open file", "PrimaryButton"));
+        buttons.Children.Add(Ui.LabeledButton("Create PDF", Ic.CreatePdf, () => MainWindow.Instance?.GoTo("create")).Also(b => b.Margin = new Thickness(0, 0, 8, 0)));
+        buttons.Children.Add(Ui.LabeledButton("Open file…", Ic.Files, FileActions.OpenWithDialog, "PrimaryButton"));
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
 
@@ -88,9 +90,45 @@ public sealed class FilesView : UserControl
         titleRow.Children.Add(new TextBlock { Text = "Files", Style = Ui.S("PageTitle") });
         titleRow.Children.Add(Ui.Pill("PREVIEW").Also(p => p.Margin = new Thickness(12, 0, 0, 0)));
         titles.Children.Add(titleRow);
-        titles.Children.Add(new TextBlock { Text = "Every PDF you've opened. Click one to read it.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 0) });
+        titles.Children.Add(new TextBlock { Text = "Your recent PDFs and the built-in samples. Click one to open it.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 0) });
         header.Children.Add(titles);
         return header;
+    }
+
+    private static FrameworkElement RecentFiles()
+    {
+        var recent = App.Settings.RecentFiles.ToList();
+        var sp = new StackPanel();
+        if (recent.Count == 0)
+        {
+            sp.Children.Add(Ui.Wrap("PDFs you open show up here. Open one with the button above, or drop it anywhere in this window.", muted: true, size: 13).Also(t => t.Margin = new Thickness(4, 4, 4, 4)));
+        }
+        foreach (var r in recent)
+        {
+            var path = r.Path;
+            bool exists = r.Exists;
+            var row = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(Ui.Text(exists ? ToolKit.Size(new System.IO.FileInfo(path).Length) : "Missing", muted: true, size: 12).Also(t => { t.Width = 80; t.TextAlignment = TextAlignment.Right; }));
+            right.Children.Add(Ui.Text(When.Ago(r.Opened), muted: true, size: 12).Also(t => { t.Width = 150; t.TextAlignment = TextAlignment.Right; }));
+            right.Children.Add(Ui.IconAction(Ic.Dismiss, "Remove from this list", () =>
+            {
+                App.Settings.RecentFiles.RemoveAll(x => x.Path == path);
+                App.Settings.Save();
+                MainWindow.Instance?.GoTo("files", force: true);
+            }, 12).Also(b => b.Margin = new Thickness(10, 0, 0, 0)));
+            DockPanel.SetDock(right, Dock.Right);
+            row.Children.Add(right);
+            row.Children.Add(Ui.Icon(Ic.Pdf, 20, exists ? "Brush.Accent" : "Brush.TextMuted", true).Also(i => { i.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); }));
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(Ui.Text(System.IO.Path.GetFileName(path), size: 13.5, weight: FontWeights.SemiBold).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+            texts.Children.Add(Ui.Text(System.IO.Path.GetDirectoryName(path) ?? "", muted: true, size: 11.5).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+            row.Children.Add(texts);
+            var b = new Button { Style = Ui.S("RowButton"), Content = row, MinHeight = 52, Padding = new Thickness(6, 4, 6, 4), IsEnabled = exists, ToolTip = exists ? path : "This file isn't there anymore." };
+            b.Click += (_, _) => FileActions.OpenPath(path);
+            sp.Children.Add(b);
+        }
+        return ToolKit.Card("Your files", Ic.History, null, sp);
     }
 
     private void BuildKpis()
@@ -224,12 +262,12 @@ public sealed class FilesView : UserControl
         var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         sp.Children.Add(Ui.Icon(Ic.Upload, 24, "Brush.Accent").Also(i => i.HorizontalAlignment = HorizontalAlignment.Center));
         sp.Children.Add(Ui.Text("Drop PDFs here to open them", size: 14, weight: FontWeights.SemiBold).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 8, 0, 2); }));
-        sp.Children.Add(Ui.Text("Or Word, Excel, PowerPoint and picture files to turn them into PDFs. Coming soon.", muted: true, size: 12.5).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+        sp.Children.Add(Ui.Text("Pictures become a new PDF. Or click to choose a PDF.", muted: true, size: 12.5).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
         zone.Child = sp;
         var grid = new Grid { Margin = new Thickness(0, 18, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
         grid.Children.Add(dashed);
         grid.Children.Add(zone);
-        grid.MouseLeftButtonUp += (_, _) => Toaster.Soon("Opening your own PDF files");
+        grid.MouseLeftButtonUp += (_, _) => FileActions.OpenWithDialog();
         return grid;
     }
 }
