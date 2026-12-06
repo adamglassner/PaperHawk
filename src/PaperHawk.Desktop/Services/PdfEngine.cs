@@ -28,6 +28,7 @@ public sealed partial class PdfFile : IDisposable
     private readonly IntPtr _data;
     private IntPtr _doc;
     private readonly Dictionary<int, PdfChar[]> _chars = [];
+    private readonly HashSet<int> _flattened = [];
 
     /// <summary>Page sizes in page units, as shown (a page with /Rotate 90 is wider than tall).</summary>
     public Size[] PageSizes { get; }
@@ -185,6 +186,15 @@ public sealed partial class PdfFile : IDisposable
             int h = Math.Max(1, (int)Math.Round(size.Height / UnitsPerPoint * scale));
             var page = Native.FPDF_LoadPage(_doc, index);
             if (page == IntPtr.Zero) throw new InvalidOperationException($"Page {index + 1} couldn't be read.");
+            // pdfium only draws form fields (and signatures) with a form environment; flattening this in-memory copy
+            // of the page puts their appearance into the page so it's drawn.
+            if (_flattened.Add(index) && HasWidgets(page))
+            {
+                Native.FPDFPage_Flatten(page, 0);
+                Native.FPDF_ClosePage(page);
+                page = Native.FPDF_LoadPage(_doc, index);
+                if (page == IntPtr.Zero) throw new InvalidOperationException($"Page {index + 1} couldn't be read.");
+            }
             var bitmap = Native.FPDFBitmap_Create(w, h, 1);
             if (bitmap == IntPtr.Zero) { Native.FPDF_ClosePage(page); throw new OutOfMemoryException($"Not enough memory to draw page {index + 1} this large."); }
             try

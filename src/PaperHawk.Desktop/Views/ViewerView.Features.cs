@@ -185,13 +185,15 @@ public sealed partial class ViewerView
                 {
                     Text = f.Value, Tag = f.Name, IsReadOnly = f.ReadOnly, AcceptsReturn = f.Multiline, TextWrapping = f.Multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     FontFamily = new FontFamily("Arial"), FontSize = fs, Padding = new Thickness(2, 0, 2, 0), BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = FieldEdge,
-                    Background = FieldFill, Foreground = Brushes.Black, CaretBrush = Brushes.Black, VerticalContentAlignment = f.Multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
+                    Background = FieldFill, Foreground = Brushes.Transparent, CaretBrush = Brushes.Black, VerticalContentAlignment = f.Multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
                     Style = null, MinHeight = 0,
                 };
-                tb.GotKeyboardFocus += (_, _) => tb.Background = FieldFocus;
+                // The page shows the field's own look; the text box only shows its text while you type in it.
+                tb.GotKeyboardFocus += (_, _) => { tb.Background = FieldFocus; tb.Foreground = Brushes.Black; };
                 tb.LostKeyboardFocus += (_, e) =>
                 {
                     tb.Background = FieldFill;
+                    tb.Foreground = Brushes.Transparent;
                     if (tb.Text != f.Value) CommitField(f, tb.Text, (e.NewFocus as FrameworkElement)?.Tag as string);
                 };
                 tb.KeyDown += (_, e) => { if (e.Key == Key.Enter && !f.Multiline) { e.Handled = true; tb.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); } };
@@ -212,7 +214,9 @@ public sealed partial class ViewerView
             case FieldKind.ComboBox:
             case FieldKind.ListBox:
             {
-                var combo = new ComboBox { Tag = f.Name, ItemsSource = f.Options, SelectedItem = f.Options.Contains(f.Value) ? f.Value : null, IsEnabled = !f.ReadOnly, FontSize = fs, FontFamily = new FontFamily("Arial"), Padding = new Thickness(2, 0, 2, 0), Background = FieldFill, MinHeight = 0 };
+                var combo = new ComboBox { Tag = f.Name, ItemsSource = f.Options, SelectedItem = f.Options.Contains(f.Value) ? f.Value : null, IsEnabled = !f.ReadOnly, FontSize = fs, FontFamily = new FontFamily("Arial"), Padding = new Thickness(2, 0, 2, 0), Background = FieldFill, MinHeight = 0, Opacity = 0.55 };
+                combo.GotKeyboardFocus += (_, _) => combo.Opacity = 1;
+                combo.LostKeyboardFocus += (_, _) => combo.Opacity = 0.55;
                 combo.SelectionChanged += (_, _) => { if (combo.IsDropDownOpen || combo.IsKeyboardFocusWithin) { var v = combo.SelectedItem as string ?? ""; if (v != f.Value) CommitField(f, v, f.Name); } };
                 return combo;
             }

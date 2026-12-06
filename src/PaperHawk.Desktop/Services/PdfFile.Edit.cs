@@ -671,9 +671,27 @@ public sealed partial class PdfFile
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
+    private static bool HasWidgets(IntPtr page)
+    {
+        int n = Native.FPDFPage_GetAnnotCount(page);
+        for (int i = 0; i < n; i++)
+        {
+            var a = Native.FPDFPage_GetAnnot(page, i);
+            if (a == IntPtr.Zero) continue;
+            int subtype = Native.FPDFAnnot_GetSubtype(a);
+            Native.FPDFPage_CloseAnnot(a);
+            if (subtype == 20) return true; // FPDF_ANNOT_WIDGET
+        }
+        return false;
+    }
+
     private static partial class Native
     {
         public const uint FPDF_NO_INCREMENTAL = 2;
+        [DllImport(Dll)] public static extern int FPDFPage_GetAnnotCount(IntPtr page);
+        [DllImport(Dll)] public static extern IntPtr FPDFPage_GetAnnot(IntPtr page, int index);
+        [DllImport(Dll)] public static extern int FPDFAnnot_GetSubtype(IntPtr annot);
+        [DllImport(Dll)] public static extern void FPDFPage_CloseAnnot(IntPtr annot);
         public const int FPDF_FONT_TRUETYPE = 2;
 
         [StructLayout(LayoutKind.Sequential)]
