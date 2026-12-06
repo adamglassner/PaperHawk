@@ -78,6 +78,10 @@ jobs:
           }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
+          if ($p.ExitCode -lt 0 -or $p.ExitCode -gt 1000) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime' } -MaxEvents 4 -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "::error::Crash record: $((($_.Message -split "`n" | Select-Object -First 8) -join ' | ') -replace '%','%25')" }
+          }
           if ($p.ExitCode -ne 0) { Write-Host "::error::Self-test exit code $($p.ExitCode); last line: $(($lines | Select-Object -Last 1) -replace '%','%25')"; throw "Self-test failed ($($p.ExitCode) failures)" }
 
       - name: Installer test (silent install like the launcher, run, uninstall)

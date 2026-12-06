@@ -375,8 +375,13 @@ public static class SelfTest
 
         await Check("PDF: compress, pictures, redaction", () =>
         {
-            Expect(PdfFile.Load(PdfOps.Compress(_pdf)).PageCount == 3, "compressed PDF broken");
+            Write("  ..  compress");
+            var compressed = PdfOps.Compress(_pdf);
+            Write("  ..  load compressed");
+            using (var c = PdfFile.Load(compressed)) Expect(c.PageCount == 3, "compressed PDF broken");
+            Write("  ..  rasterize");
             var pictures = PdfOps.Rasterize(_pdf, null, 100, 70);
+            Write("  ..  load pictures");
             using (var f = PdfFile.Load(pictures))
             {
                 Expect(f.PageCount == 3, "pictures PDF lost pages");
@@ -384,6 +389,7 @@ public static class SelfTest
             }
             using var file = PdfFile.Load(_pdf);
             var line = FindText(file, 0, Phrase);
+            Write("  ..  redact");
             var redacted = PdfOps.Rasterize(_pdf, new HashSet<int>(), 150, 100, new Dictionary<int, List<Rect>> { [0] = [line] });
             using var r = PdfFile.Load(redacted);
             Expect(!r.HasText(0), "redacted page still has text");
