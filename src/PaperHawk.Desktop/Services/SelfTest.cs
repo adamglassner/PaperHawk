@@ -23,20 +23,30 @@ public static class SelfTest
 
     public static void RecordUnhandled(Exception ex) => Fail("unhandled", ex);
 
-    private static void Pass(string what) => Lines.Add($"PASS  {what}");
-    private static void Skip(string what, string why) => Lines.Add($"SKIP  {what}: {why}");
+    private static void Pass(string what) => Write($"PASS  {what}");
+    private static void Skip(string what, string why) => Write($"SKIP  {what}: {why}");
 
     private static void Fail(string what, Exception ex)
     {
         _failures++;
-        Lines.Add($"FAIL  {what}: {ex.GetType().Name}: {ex.Message}");
+        Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message}");
     }
+
+    /// <summary>Adds a line and rewrites the output file, so a hang still shows how far the test got.</summary>
+    private static void Write(string line)
+    {
+        Lines.Add(line);
+        try { File.WriteAllLines(OutputFile!, Lines); } catch { /* try again with the next line */ }
+    }
+
+    private static Task Step(string what) { Write($"....  {what}"); return Task.CompletedTask; }
 
     private static async Task Check(string what, Func<Task> action)
     {
-        try { await action(); Pass(what); }
-        catch (SkipException s) { Skip(what, s.Message); }
-        catch (Exception ex) { Fail(what, ex); }
+        Write($"....  {what}");
+        try { await action(); Lines.RemoveAt(Lines.Count - 1); Pass(what); }
+        catch (SkipException s) { Lines.RemoveAt(Lines.Count - 1); Skip(what, s.Message); }
+        catch (Exception ex) { Lines.RemoveAt(Lines.Count - 1); Fail(what, ex); }
     }
 
     private static Task Check(string what, Action action) => Check(what, () => { action(); return Task.CompletedTask; });
@@ -65,7 +75,7 @@ public static class SelfTest
         HawkDialog.AutoAnswer = title => title.StartsWith("Save changes", StringComparison.Ordinal) ? 1 : null;
         _temp = Path.Combine(Path.GetTempPath(), "PaperHawkSelfTest-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(_temp);
-        Lines.Add($"PaperHawk {App.VersionText} self-test, {DateTime.Now:yyyy-MM-dd h:mm tt}");
+        Write($"PaperHawk {App.VersionText} self-test, {DateTime.Now:yyyy-MM-dd h:mm tt}");
         try
         {
             await SampleTests(window);
@@ -74,8 +84,7 @@ public static class SelfTest
             await RealDocumentTests(window);
         }
         catch (Exception ex) { Fail("self-test crashed", ex); }
-        Lines.Add(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");
-        try { File.WriteAllLines(OutputFile!, Lines); } catch { /* nothing else we can do */ }
+        Write(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");
         try { Directory.Delete(_temp, true); } catch { /* leftovers in %TEMP% are fine */ }
         return _failures;
     }

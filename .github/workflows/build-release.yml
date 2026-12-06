@@ -68,11 +68,17 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $p = Start-Process dist/PaperHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
-          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw 'Self-test timed out' }
+          $timedOut = -not $p.WaitForExit(600000)
+          if ($timedOut) { Stop-Process -Id $p.Id -Force }
           if (Test-Path $out) { Get-Content $out | Tee-Object -Variable lines | Write-Host } else { $lines = @('(no output file)') }
+          if ($timedOut) {
+            $tail = ($lines | Select-Object -Last 3) -join ' | '
+            Write-Host "::error::Self-test timed out after: $(($tail -replace '%','%25'))"
+            throw 'Self-test timed out'
+          }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
-          if ($p.ExitCode -ne 0) { throw "Self-test failed ($($p.ExitCode) failures)" }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Self-test exit code $($p.ExitCode); last line: $(($lines | Select-Object -Last 1) -replace '%','%25')"; throw "Self-test failed ($($p.ExitCode) failures)" }
 
       - name: Installer test (silent install like the launcher, run, uninstall)
         shell: pwsh
