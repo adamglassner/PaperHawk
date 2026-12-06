@@ -104,6 +104,7 @@ public sealed class ViewerView : UserControl
     private readonly DispatcherTimer _renderTimer = new() { Interval = TimeSpan.FromMilliseconds(70) };
 
     private double _pinnedOffset = double.NaN;
+    private int _navVersion;
     private Point? _panStart;
     private Point _panOffset;
     private int _version;
@@ -153,8 +154,9 @@ public sealed class ViewerView : UserControl
         {
             if (ZoomMode == ZoomMode.Custom || !IsLoaded) return;
             ApplyZoom();
-            int keep = CurrentPage;
-            Dispatcher.BeginInvoke(new Action(() => GoToPage(keep)), DispatcherPriority.Loaded);
+            // Stay on the same page after a resize, unless something else navigated in the meantime.
+            int keep = CurrentPage, nav = _navVersion;
+            Dispatcher.BeginInvoke(new Action(() => { if (nav == _navVersion) GoToPage(keep); }), DispatcherPriority.Loaded);
         };
         _scroll.PreviewMouseWheel += OnWheel;
         _scroll.PreviewMouseLeftButtonDown += OnPanStart;
@@ -245,6 +247,7 @@ public sealed class ViewerView : UserControl
 
     public void GoToPage(int number)
     {
+        _navVersion++;
         number = Math.Clamp(number, 1, PageCount);
         CurrentPage = number;
         UpdatePageControls();
@@ -261,6 +264,7 @@ public sealed class ViewerView : UserControl
     /// <summary>Scrolls so a spot on a page (page units) is in view.</summary>
     private void ShowSpot(int pageIndex, Rect area)
     {
+        _navVersion++;
         CurrentPage = pageIndex + 1;
         UpdatePageControls();
         if (!IsLoaded) return;

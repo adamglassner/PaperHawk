@@ -86,7 +86,7 @@ public static class PdfOps
 
     // ===== Geometry =====
 
-    /// <summary>How a page is shown: its crop box in PDF space, its rotation and its media box top (XGraphics origin).</summary>
+    /// <summary>How a page is shown: its crop box in PDF space, its rotation, and where XGraphics puts its origin.</summary>
     private readonly record struct Geom(double X1, double Y1, double W, double H, int Rotate, double MediaX1, double MediaY2)
     {
         public double ShownWidth => Rotate % 180 == 0 ? W : H;
@@ -99,7 +99,10 @@ public static class PdfOps
         var crop = page.Elements.ContainsKey("/CropBox") ? page.CropBox : media;
         if (crop.IsEmpty || crop.Width <= 0) crop = media;
         int r = ((page.Rotate % 360) + 360) % 360;
-        return new Geom(crop.X1, crop.Y1, crop.Width, crop.Height, r, media.X1, media.Y2);
+        // XGraphics flips y using the page height as PDFsharp reports it, which is the media box *width* for pages
+        // rotated 90° or 270°. Matching that keeps drawings where they were placed on rotated pages.
+        double flip = media.Y1 + page.Height.Point;
+        return new Geom(crop.X1, crop.Y1, crop.Width, crop.Height, r, media.X1, flip);
     }
 
     /// <summary>Shown point (points, top-left origin) to PDF user space (bottom-left origin).</summary>

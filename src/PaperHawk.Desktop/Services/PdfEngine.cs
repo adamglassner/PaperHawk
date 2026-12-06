@@ -44,9 +44,19 @@ public sealed class PdfFile : IDisposable
         PageSizes = sizes;
     }
 
+    /// <summary>pdfium reads straight from the bytes for as long as a document is open, so they must never move in
+    /// memory. Copies them into the pinned object heap (the garbage collector never moves those arrays).</summary>
+    private static byte[] Pinned(byte[] bytes)
+    {
+        var pinned = GC.AllocateUninitializedArray<byte>(bytes.Length, pinned: true);
+        Buffer.BlockCopy(bytes, 0, pinned, 0, bytes.Length);
+        return pinned;
+    }
+
     /// <summary>Opens a PDF from its bytes. <paramref name="bytes"/> must not need a password (see <see cref="Unlock"/>).</summary>
     public static PdfFile Load(byte[] bytes)
     {
+        bytes = Pinned(bytes);
         lock (Gate)
         {
             IDocReader reader;
@@ -67,6 +77,7 @@ public sealed class PdfFile : IDisposable
     /// <summary>True when the PDF can't be opened without a password.</summary>
     public static bool NeedsPassword(byte[] bytes)
     {
+        bytes = Pinned(bytes);
         lock (Gate)
         {
             try
@@ -82,6 +93,7 @@ public sealed class PdfFile : IDisposable
     /// when the password is wrong. An empty password removes permission-only protection.</summary>
     public static byte[] Unlock(byte[] bytes, string password)
     {
+        bytes = Pinned(bytes);
         lock (Gate)
         {
             try

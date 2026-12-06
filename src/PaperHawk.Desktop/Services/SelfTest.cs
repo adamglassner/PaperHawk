@@ -496,6 +496,7 @@ public static class SelfTest
         await Check("Viewer: find, select and copy text", async () =>
         {
             var v = V();
+            v.GoToPage(1);
             await v.FindAsync(Phrase);
             await Idle();
             Expect(v.SearchHits.Count == 3, $"Find \"{Phrase}\" found {v.SearchHits.Count}, expected 3 (one per page)");
