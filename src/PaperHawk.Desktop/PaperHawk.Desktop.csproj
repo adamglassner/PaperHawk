@@ -30,7 +30,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- pdfium (via Docnet.Core, BSD/Apache) draws pages and reads their text; PDFsharp (MIT) changes and writes PDFs. -->
+    <!-- pdfium (BSD/Apache; its pdfium.dll comes with the Docnet.Core package) draws pages and reads their text.
+         PDFsharp (MIT) changes and writes PDFs. -->
     <PackageReference Include="Docnet.Core" Version="2.6.0" />
     <PackageReference Include="PDFsharp-WPF" Version="6.1.1" />
   </ItemGroup>

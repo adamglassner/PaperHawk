@@ -47,7 +47,7 @@ Six built-in sample documents show the viewer without opening a file. Any of the
 | `src/PaperHawk.Desktop/Models/ModuleCatalog.cs` | every sidebar section and its planned features |
 | `src/PaperHawk.Desktop/Views/ViewerView.cs` | the PDF viewer |
 | `src/PaperHawk.Desktop/Views/PageRenderer.cs` | draws a page: a sample page from its blocks, or a real page as a picture from pdfium |
-| `src/PaperHawk.Desktop/Services/PdfEngine.cs` | pdfium (Docnet.Core): page sizes, drawing and text |
+| `src/PaperHawk.Desktop/Services/PdfEngine.cs` | pdfium (called directly): page sizes, drawing, text, unlocking |
 | `src/PaperHawk.Desktop/Services/PdfOps.cs` | every change to a PDF (PDFsharp): pages, comments, drawing, passwords, compression |
 | `src/PaperHawk.Desktop/Services/PdfSession.cs` | an open PDF: undo, redo, saving |
 | `tools/make_icon.py` | draws the app icon |

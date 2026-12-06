@@ -59,7 +59,7 @@ public sealed class SettingsView : UserControl
         var about = new StackPanel();
         about.Children.Add(Ui.Text($"PaperHawk {App.VersionText}", size: 14, weight: FontWeights.SemiBold));
         about.Children.Add(Ui.Wrap("© 2026 Bytehawk Studio. MIT License.", muted: true, size: 13).Also(t => t.Margin = new Thickness(0, 2, 0, 10)));
-        about.Children.Add(Ui.Wrap("Built with pdfium (BSD/Apache 2.0, via Docnet.Core, MIT) to show pages and read text, PDFsharp (MIT) to change and write PDFs, Fluent UI System Icons (MIT), and the text recognition and voices built into Windows.", muted: true, size: 12.5, lineHeight: 18));
+        about.Children.Add(Ui.Wrap("Built with pdfium (BSD/Apache 2.0) to show pages and read text, PDFsharp (MIT) to change and write PDFs, Fluent UI System Icons (MIT), and the text recognition and voices built into Windows.", muted: true, size: 12.5, lineHeight: 18));
         root.Children.Add(ToolKit.Card("About", Ic.Info, null, about));
         Content = root;
     }
