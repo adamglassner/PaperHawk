@@ -154,9 +154,9 @@ public static class FormDetect
     private static string? LabelRight(List<Word> words, Rect box)
     {
         double mid = box.Top + box.Height / 2;
-        var right = words.Where(w => w.Box.Left >= box.Right - 2 && w.Box.Left - box.Right < 40 && mid > w.Box.Top - 4 && mid < w.Box.Bottom + 4)
+        var right = words.Where(w => w.Box.Left >= box.Right - 2 && w.Box.Left - box.Right < 200 && mid > w.Box.Top - 4 && mid < w.Box.Bottom + 4)
             .OrderBy(w => w.Box.Left).Take(3).ToList();
-        if (right.Count == 0) return null;
+        if (right.Count == 0 || right[0].Box.Left - box.Right > 40) return null;
         var keep = new List<Word> { right[0] };
         for (int i = 1; i < right.Count; i++)
         {

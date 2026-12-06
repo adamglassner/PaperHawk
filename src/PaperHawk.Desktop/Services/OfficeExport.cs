@@ -109,25 +109,55 @@ public static class OfficeExport
         for (int p = 0; p < pages.Count; p++)
         {
             var (paras, pics) = pages[p];
-            var items = paras.Select(x => (Top: x.Box.Top, Para: (PdfParagraph?)x, Pic: (PdfPicture?)null))
-                .Concat(pics.Select(x => (Top: x.Box.Top, Para: (PdfParagraph?)null, Pic: (PdfPicture?)x)))
-                .OrderBy(x => x.Top).ToList();
+            var items = paras.Select(x => (Top: x.Box.Top, Left: x.Box.Left, Para: (PdfParagraph?)x, Pic: (PdfPicture?)null))
+                .Concat(pics.Select(x => (Top: x.Box.Top, Left: x.Box.Left, Para: (PdfParagraph?)null, Pic: (PdfPicture?)x)))
+                .OrderBy(x => Math.Round(x.Top / 4)).ThenBy(x => x.Left).ToList();
+            // Rows: one-line paragraphs side by side (table cells). Runs of two or more rows become a Word table.
+            var blocks = new List<object>();
             for (int i = 0; i < items.Count; i++)
             {
-                bool lastOnPage = i == items.Count - 1 && p < pages.Count - 1;
-                if (items[i].Para is { } para) doc.Append(WordParagraph(para, body, lastOnPage));
-                else if (items[i].Pic is { } pic)
+                if (items[i].Para is { Lines.Count: 1 } first)
                 {
-                    images.Add(pic.Png);
-                    int n = images.Count;
-                    double cx = pic.Box.Width / PdfFile.UnitsPerPoint * EmuPerPoint, cy = pic.Box.Height / PdfFile.UnitsPerPoint * EmuPerPoint;
-                    if (cx > maxPicW) { cy *= maxPicW / cx; cx = maxPicW; }
-                    doc.Append("<w:p>");
-                    doc.Append($"<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{(long)cx}\" cy=\"{(long)cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/>");
-                    doc.Append($"<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.png\"/><pic:cNvPicPr/></pic:nvPicPr>");
-                    doc.Append($"<pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{(long)cx}\" cy=\"{(long)cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>");
-                    if (lastOnPage) doc.Append("<w:r><w:br w:type=\"page\"/></w:r>");
-                    doc.Append("</w:p>");
+                    var row = new List<PdfParagraph> { first };
+                    while (i + 1 < items.Count && items[i + 1].Para is { Lines.Count: 1 } next && Math.Abs(next.Box.Top - first.Box.Top) < Math.Max(4, first.Box.Height * 0.4)) { row.Add(next); i++; }
+                    if (row.Count > 1)
+                    {
+                        if (blocks.Count > 0 && blocks[^1] is List<List<PdfParagraph>> table) table.Add(row);
+                        else blocks.Add(new List<List<PdfParagraph>> { row });
+                        continue;
+                    }
+                }
+                blocks.Add(items[i].Para is { } para ? para : items[i].Pic!);
+            }
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                bool lastOnPage = i == blocks.Count - 1 && p < pages.Count - 1;
+                switch (blocks[i])
+                {
+                    case PdfParagraph para:
+                        doc.Append(WordParagraph(para, body, lastOnPage));
+                        break;
+                    case List<List<PdfParagraph>> rows when rows.Count == 1:
+                        doc.Append("<w:p>").Append(string.Join("<w:r><w:tab/></w:r>", rows[0].Select(c => WordRuns(c, body)))).Append(lastOnPage ? "<w:r><w:br w:type=\"page\"/></w:r>" : "").Append("</w:p>");
+                        break;
+                    case List<List<PdfParagraph>> rows:
+                        doc.Append(WordTable(rows, body));
+                        if (lastOnPage) doc.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                        break;
+                    case PdfPicture pic:
+                    {
+                        images.Add(pic.Png);
+                        int n = images.Count;
+                        double cx = pic.Box.Width / PdfFile.UnitsPerPoint * EmuPerPoint, cy = pic.Box.Height / PdfFile.UnitsPerPoint * EmuPerPoint;
+                        if (cx > maxPicW) { cy *= maxPicW / cx; cx = maxPicW; }
+                        doc.Append("<w:p>");
+                        doc.Append($"<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{(long)cx}\" cy=\"{(long)cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/>");
+                        doc.Append($"<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.png\"/><pic:cNvPicPr/></pic:nvPicPr>");
+                        doc.Append($"<pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{(long)cx}\" cy=\"{(long)cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>");
+                        if (lastOnPage) doc.Append("<w:r><w:br w:type=\"page\"/></w:r>");
+                        doc.Append("</w:p>");
+                        break;
+                    }
                 }
             }
             if (items.Count == 0 && p < pages.Count - 1) doc.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
@@ -172,9 +202,49 @@ public static class OfficeExport
     private static string WordParagraph(PdfParagraph p, double body, bool pageBreakAfter)
     {
         string style = p.Size >= body * 1.55 ? "Heading1" : p.Size >= body * 1.25 ? "Heading2" : p.Size >= body * 1.1 && p.Bold ? "Heading3" : "";
-        string family = PdfFile.MatchFamily(p.Font);
         var sb = new StringBuilder("<w:p>");
         if (style.Length > 0) sb.Append($"<w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr>");
+        sb.Append(WordRuns(p, body));
+        if (pageBreakAfter) sb.Append("<w:r><w:br w:type=\"page\"/></w:r>");
+        sb.Append("</w:p>");
+        return sb.ToString();
+    }
+
+    /// <summary>A table from rows of cells, with the cells lined up into columns by where they start.</summary>
+    private static string WordTable(List<List<PdfParagraph>> rows, double body)
+    {
+        var lefts = rows.SelectMany(r => r.Select(c => c.Box.Left)).OrderBy(x => x).ToList();
+        var columns = new List<double>();
+        foreach (var l in lefts) if (columns.Count == 0 || l - columns[^1] > 14) columns.Add(l);
+        double right = rows.SelectMany(r => r).Max(c => c.Box.Right);
+        var widths = columns.Select((c, i) => (int)Math.Max(600, ((i + 1 < columns.Count ? columns[i + 1] : right + 20) - c) * 15)).ToList();
+        var sb = new StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders>");
+        foreach (var side in new[] { "top", "bottom", "insideH" }) sb.Append($"<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D9D4D6\"/>");
+        sb.Append("</w:tblBorders><w:tblCellMar><w:left w:w=\"80\" w:type=\"dxa\"/><w:right w:w=\"80\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>");
+        foreach (var w in widths) sb.Append($"<w:gridCol w:w=\"{w}\"/>");
+        sb.Append("</w:tblGrid>");
+        foreach (var row in rows)
+        {
+            var cells = new string[columns.Count];
+            foreach (var c in row)
+            {
+                int col = 0;
+                for (int k = 0; k < columns.Count; k++) if (c.Box.Left >= columns[k] - 7) col = k;
+                cells[col] = (cells[col] ?? "") + WordRuns(c, body);
+            }
+            sb.Append("<w:tr>");
+            for (int k = 0; k < columns.Count; k++)
+                sb.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{widths[k]}\" w:type=\"dxa\"/></w:tcPr><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr>{cells[k] ?? ""}</w:p></w:tc>");
+            sb.Append("</w:tr>");
+        }
+        sb.Append("</w:tbl><w:p/>");
+        return sb.ToString();
+    }
+
+    private static string WordRuns(PdfParagraph p, double body)
+    {
+        string family = PdfFile.MatchFamily(p.Font);
+        var sb = new StringBuilder();
         var rpr = new StringBuilder("<w:rPr>");
         rpr.Append($"<w:rFonts w:ascii=\"{X(family)}\" w:hAnsi=\"{X(family)}\" w:cs=\"{X(family)}\"/>");
         if (p.Bold) rpr.Append("<w:b/>");
@@ -189,8 +259,6 @@ public static class OfficeExport
             if (i > 0) sb.Append("<w:br/>");
             sb.Append($"<w:t xml:space=\"preserve\">{X(lines[i])}</w:t></w:r>");
         }
-        if (pageBreakAfter) sb.Append("<w:r><w:br w:type=\"page\"/></w:r>");
-        sb.Append("</w:p>");
         return sb.ToString();
     }
 

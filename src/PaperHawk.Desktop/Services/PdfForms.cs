@@ -358,9 +358,18 @@ public static partial class PdfOps
         if (border) sb.Append($"0.55 0.6 0.7 RG 0.75 w 0.375 0.375 {N(w - 0.75)} {N(h - 0.75)} re S\n");
         if (on)
         {
-            double s = Math.Min(w, h) * (radio ? 0.6 : 0.8);
-            double cw = s * (radio ? 0.791 : 0.846);
-            sb.Append($"0 g BT /ZaDb {N(s)} Tf {N((w - cw) / 2)} {N((h - s * 0.7) / 2)} Td ({(radio ? "l" : "4")}) Tj ET\n");
+            // Drawn with lines rather than a symbol font, so every PDF app shows the same mark.
+            double m = Math.Min(w, h);
+            if (radio)
+            {
+                double r = m * 0.28, cx = w / 2, cy = h / 2, k = r * 0.5523;
+                sb.Append($"0 g {N(cx + r)} {N(cy)} m {N(cx + r)} {N(cy + k)} {N(cx + k)} {N(cy + r)} {N(cx)} {N(cy + r)} c {N(cx - k)} {N(cy + r)} {N(cx - r)} {N(cy + k)} {N(cx - r)} {N(cy)} c {N(cx - r)} {N(cy - k)} {N(cx - k)} {N(cy - r)} {N(cx)} {N(cy - r)} c {N(cx + k)} {N(cy - r)} {N(cx + r)} {N(cy - k)} {N(cx + r)} {N(cy)} c f\n");
+            }
+            else
+            {
+                double x0 = (w - m) / 2, y0 = (h - m) / 2;
+                sb.Append($"0 G {N(Math.Max(1, m * 0.12))} w 1 J 1 j {N(x0 + m * 0.2)} {N(y0 + m * 0.52)} m {N(x0 + m * 0.42)} {N(y0 + m * 0.28)} l {N(x0 + m * 0.8)} {N(y0 + m * 0.74)} l S\n");
+            }
         }
         sb.Append("Q\n");
         return sb.ToString();

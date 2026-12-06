@@ -57,7 +57,7 @@ public static class Screenshots
                 window.OpenDocument(session.ToDocument(), 3);
                 if (window.CurrentPage is ViewerView form) { await form.WaitForPagesAsync(); form.FillFields(new Dictionary<string, string> { ["Name"] = "Ada Lovelace" }); }
                 await Task.Delay(300);
-                if (window.CurrentPage is ViewerView form2) await form2.WaitForPagesAsync();
+                if (window.CurrentPage is ViewerView form2) { form2.ShowLeftPanel(LeftPanel.None); form2.GoToPage(3); await form2.WaitForPagesAsync(); }
                 await Capture(window, $"{n++:00}-viewer-form-{m}");
                 if (window.CurrentPage is ViewerView edit)
                 {

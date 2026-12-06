@@ -919,7 +919,7 @@ public sealed partial class ViewerView
         if (Tool == ViewerTool.Measure)
         {
             glyph = Ic.Ruler;
-            text = $"Measure · scale {Scale.Label}";
+            text = Scale.Value == 1 && Scale.Unit == "in" ? "Actual size" : $"1 in = {Scale.Value:0.##} {Scale.Unit}";
             actions.Add(Chip("Distance", _measureKind == MeasureKind.Distance, () => StartMeasuring(MeasureKind.Distance)));
             actions.Add(Chip("Perimeter", _measureKind == MeasureKind.Perimeter, () => StartMeasuring(MeasureKind.Perimeter)));
             actions.Add(Chip("Area", _measureKind == MeasureKind.Area, () => StartMeasuring(MeasureKind.Area)));

@@ -189,7 +189,7 @@ public sealed class HomeView : UserControl
     private static FrameworkElement Requests()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.CardHeader(Ic.DocSign, "Signature requests", null, new Button { Style = Ui.S("LinkButton"), Content = "New" }
+        sp.Children.Add(Ui.CardHeader(Ic.DocSign, "Requests", null, new Button { Style = Ui.S("LinkButton"), Content = "New" }
             .Also(b => b.Click += (_, _) => MainWindow.Instance?.GoTo("request"))));
         var list = App.Settings.SignRequests.OrderByDescending(r => r.Created).Take(4).ToList();
         foreach (var r in list)

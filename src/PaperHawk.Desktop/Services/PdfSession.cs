@@ -213,8 +213,11 @@ public sealed class PdfSession : IDisposable
                 {
                     try
                     {
-                        var inside = file.Characters(i).Where(c => a.Area.Contains(new System.Windows.Point(c.Box.X + c.Box.Width / 2, c.Box.Y + c.Box.Height / 2))).ToList();
-                        quote = PdfFile.CharsToText(inside).Trim();
+                        // From the first to the last character under the comment, spaces included.
+                        var chars = file.Characters(i);
+                        bool Under(PdfChar c) => c.Box.Width > 0 && a.Area.Contains(new System.Windows.Point(c.Box.X + c.Box.Width / 2, c.Box.Y + c.Box.Height / 2));
+                        int first = Array.FindIndex(chars, Under), last = Array.FindLastIndex(chars, Under);
+                        if (first >= 0) quote = PdfFile.CharsToText(chars[first..(last + 1)]).Trim();
                     }
                     catch { /* text is a nicety */ }
                 }
