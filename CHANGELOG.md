@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- **Edit text:** click any paragraph to change it. The new text rewraps in the same spot in a matching font (embedded), and you can change the font, size, bold, italic, color and alignment. **Find and replace** works across the whole PDF.
+- **Fill in forms:** a PDF's own form fields (text, check boxes, choices, dropdowns) are filled in right on the page, with Tab to move between them.
+- **Prepare a form:** PaperHawk finds blank lines, underscores and check boxes and puts the right field on each, named from its label, or you drag fields onto the page yourself. Edit field descriptions, mark fields required, clear or flatten the form.
+- **Certificate signatures:** make a digital ID, import a .pfx, or use one from Windows. Signatures are added as incremental updates, so earlier signatures stay valid. A Signatures panel shows who signed, whether each signature is valid, and whether the PDF changed afterwards; trust identities you know.
+- **Request e-signatures:** add signers in order and place their signature, date and text fields. PaperHawk opens an email to the first signer with the PDF attached, then records who has signed as copies come back and sends them on. Signers sign with their saved signature or a digital ID and send it back with one click.
+- **Export to Word, Excel and PowerPoint** (and a web page): Word keeps paragraphs, headings, tables and pictures; Excel splits lines into columns and keeps numbers as numbers; PowerPoint makes one slide per page with editable text.
+- **Compare files:** word-by-word changes, side-by-side pages, visual differences and a marked copy of the new version.
+- **Measure** distances, perimeters and areas at a scale you set; measurements are saved as comments.
+- **Accessibility check** with fixes: title, language, tags (autotagging), picture descriptions, form field descriptions, tab order and bookmarks. An Accessibility tags panel shows the reading order.
+- **Translate** a PDF and keep its layout, with MyMemory (no account), LibreTranslate, DeepL or Microsoft Translator.
+- **Scan from a scanner** into a new PDF or the end of the open one, with the text recognized.
+- **Find and redact** (words, phone numbers, emails and more) and **redact whole pages**.
+- Form fields and signatures are now drawn on the page.
+- The built-in sample documents are gone: PaperHawk opens to your PDFs, with a new start screen when none is open.
+
 ## 0.2.0 (2026-12-06)
 
 PaperHawk now works with your own PDFs. pdfium draws the pages and reads their text, and PDFsharp makes the changes, so everything below works on real files.
@@ -27,7 +44,7 @@ PaperHawk now works with your own PDFs. pdfium draws the pages and reads their t
 - Sample documents can be turned into a PDF copy, so every tool can be tried on them.
 - New dialog boxes in the Hawkline style.
 
-Still coming: editing the text already in a PDF, exporting to Word, Excel and PowerPoint, filling in interactive form fields, requesting signatures from others, certificate signatures, comparing files, scanning from a scanner, and the macOS version.
+
 
 ## 0.1.0 (2026-11-25)
 

@@ -156,7 +156,7 @@ jobs:
           make_latest: true
           name: PaperHawk ${{ steps.ver.outputs.version }}
           body: |
-            PaperHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the PDF reader and editor from Bytehawk Studio (an Adobe Acrobat replacement). Open your own PDFs to read, search, highlight, comment, fill in and sign them; organize and combine pages; export, compress, password-protect and redact; and recognize text in scans. See CHANGELOG.md for what changed.
+            PaperHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the PDF reader and editor from Bytehawk Studio (an Adobe Acrobat replacement). Read, search, comment on, fill in and sign PDFs; edit their text; make fillable forms; sign with a digital ID and request signatures; export to Word, Excel and PowerPoint; compare, measure, translate and check accessibility; organize, combine, compress, protect and redact; scan and recognize text. See CHANGELOG.md for what changed.
 
             - **PaperHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **PaperHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `PaperHawk.exe`. No install or .NET needed.
