@@ -29,7 +29,7 @@ public static partial class SelfTest
     private static void Fail(string what, Exception ex)
     {
         _failures++;
-        string where = ex is InvalidOperationException ? "" : " @ " + string.Join(" < ", (ex.StackTrace ?? "").Split('\n').Take(4).Select(l => l.Trim().Replace("at PaperHawk.", "")));
+        string where = ex is InvalidOperationException ? "" : " @ " + string.Join(" < ", (ex.StackTrace ?? "").Split('\n').Take(9).Select(l => l.Trim().Replace("at PaperHawk.", "")));
         Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message.Replace("\r", "").Replace("\n", " ⏎ ")}{where}");
     }
 

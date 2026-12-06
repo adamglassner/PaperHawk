@@ -142,6 +142,7 @@ public static partial class SelfTest
             Expect(_cert.HasPrivateKey && DigitalIds.CanSign(_cert), "digital ID can't sign");
             double u = PdfFile.UnitsPerPoint;
             var signed = PdfSigning.Sign(_pdf, new SignOptions { Certificate = _cert, Page = 0, Area = new Rect(400 * u, 650 * u, 180 * u, 50 * u), Reason = "Testing", Location = "CI" });
+            Keep("signed-once.pdf", signed);
             Expect(signed.Length > _pdf.Length && signed.AsSpan(0, _pdf.Length).SequenceEqual(_pdf), "signing didn't append to the original");
             var checks = PdfSigning.Verify(signed);
             Expect(checks.Count == 1, $"{checks.Count} signatures found");
@@ -154,8 +155,12 @@ public static partial class SelfTest
                 Expect(f.PageCount == 3, "signed PDF lost pages");
                 Expect(Ink(f, 0, new Rect(400 * u, 650 * u, 180 * u, 50 * u)) > 5, "the signature isn't drawn");
             }
+            Write("  ..  read fields");
             Expect(PdfOps.ReadFields(signed).Any(x => x.Kind == FieldKind.Signature && x.Signed), "the signature field isn't marked signed");
+            Write("  ..  sign again");
             var twice = PdfSigning.Sign(signed, new SignOptions { Certificate = _cert, Page = 1, Area = new Rect(100 * u, 650 * u, 180 * u, 50 * u) });
+            Keep("signed-twice.pdf", twice);
+            Write("  ..  check both");
             var both = PdfSigning.Verify(twice);
             Expect(both.Count == 2 && both.All(x => x.Valid), "two signatures: " + string.Join(" / ", both.Select(x => $"{x.FieldName}: {x.Summary} {x.Problem}")));
             var tampered = (byte[])twice.Clone();
