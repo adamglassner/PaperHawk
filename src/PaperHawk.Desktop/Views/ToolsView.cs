@@ -135,10 +135,8 @@ public sealed class ToolsView : UserControl
         DockPanel.SetDock(tile, Dock.Left);
         dock.Children.Add(tile);
         var texts = new StackPanel();
-        var top = new DockPanel();
-        if (!t.Works) top.Children.Add(Ui.Pill("COMING SOON").Also(p => { p.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(p, Dock.Right); }));
-        top.Children.Add(Ui.Text(t.Name, size: 14.5, weight: FontWeights.SemiBold));
-        texts.Children.Add(top);
+        texts.Children.Add(Ui.Text(t.Name, size: 14.5, weight: FontWeights.SemiBold));
+        if (!t.Works) texts.Children.Add(Ui.Pill("COMING SOON").Also(p => { p.Margin = new Thickness(0, 5, 0, 0); p.HorizontalAlignment = HorizontalAlignment.Left; }));
         texts.Children.Add(Ui.Wrap(t.Description, muted: true, size: 12.5, lineHeight: 18).Also(w => w.Margin = new Thickness(0, 5, 0, 0)));
         dock.Children.Add(texts);
 

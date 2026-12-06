@@ -152,6 +152,12 @@ public sealed class ViewerView : UserControl
         };
         _scroll.SizeChanged += (_, _) =>
         {
+            // Too little room for the pages with both side panels open: keep the one opened last (the right one).
+            if (IsLoaded && !SelfTest.IsRunning && _scroll.ActualWidth > 0 && _scroll.ActualWidth < 560 && LeftPanel != LeftPanel.None && RightPanel != RightPanel.None)
+            {
+                Dispatcher.BeginInvoke(new Action(() => ShowLeftPanel(LeftPanel.None)), DispatcherPriority.Loaded);
+                return;
+            }
             if (ZoomMode == ZoomMode.Custom || !IsLoaded) return;
             ApplyZoom();
             // Stay on the same page after a resize, unless something else navigated in the meantime.
