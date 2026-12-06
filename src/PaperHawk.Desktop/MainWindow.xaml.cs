@@ -21,8 +21,8 @@ public partial class MainWindow : Window
     private RightPanel? _pendingPanel;
     private Annotation? _pendingAnnotation;
 
-    /// <summary>The document the Viewer shows.</summary>
-    public PdfDocument CurrentDocument { get; private set; } = SampleDocs.Recent.First();
+    /// <summary>The document the Viewer shows (null when no PDF is open).</summary>
+    public PdfDocument? CurrentDocument { get; private set; }
 
     /// <summary>The page the viewer was last on (for tools like Export's "current page").</summary>
     public int LastViewerPage { get; set; } = 1;
@@ -96,12 +96,13 @@ public partial class MainWindow : Window
         if (session.FilePath != null) App.Settings.Remember(session.FilePath, CurrentPageOf(session));
         Sessions.Remove(session);
         session.Changed -= OnSessionChanged;
-        bool showing = CurrentDocument.Session == session;
+        bool showing = CurrentDocument?.Session == session;
         session.Dispose();
         if (showing)
         {
-            CurrentDocument = Sessions.Count > 0 ? Sessions[0].ToDocument() : SampleDocs.Recent.First();
-            if (_currentKey == "viewer") OpenDocument(CurrentDocument); else BuildRecentList();
+            CurrentDocument = Sessions.Count > 0 ? Sessions[0].ToDocument() : null;
+            if (_currentKey == "viewer") { if (CurrentDocument != null) OpenDocument(CurrentDocument); else GoTo("viewer", force: true); }
+            else BuildRecentList();
         }
         else BuildRecentList();
         return true;
@@ -156,6 +157,8 @@ public partial class MainWindow : Window
         {
             if (module == ModuleCatalog.Settings)
                 foreach (var m in ModuleCatalog.Sidebar) m.IsSelected = false;
+            else if (ModuleCatalog.Pages.Contains(module))
+                ModuleCatalog.Tools.IsSelected = true;
             else
                 module.IsSelected = true;
         }
@@ -177,7 +180,7 @@ public partial class MainWindow : Window
         FrameworkElement page = module.Key switch
         {
             "home" => new HomeView(),
-            "viewer" => new ViewerView(CurrentDocument, pageNumber, panel),
+            "viewer" => CurrentDocument != null ? new ViewerView(CurrentDocument, pageNumber, panel) : new StartView(),
             "files" => new FilesView(),
             "tools" => new ToolsView(),
             "edit" => new EditView(),
@@ -188,6 +191,12 @@ public partial class MainWindow : Window
             "create" => new CreateView(),
             "protect" => new ProtectView(),
             "scan" => new ScanView(),
+            "forms" => new FormsView(),
+            "certificates" => new CertificatesView(),
+            "request" => new RequestSignView(),
+            "compare" => new CompareView(),
+            "accessibility" => new AccessibilityView(),
+            "translate" => new TranslateView(),
             "settings" => new SettingsView(),
             _ => new ComingSoonView(module),
         };
@@ -220,7 +229,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Remembers which document the Viewer switched to, so the sidebar follows.</summary>
-    public void SetCurrentDocument(PdfDocument document)
+    public void SetCurrentDocument(PdfDocument? document)
     {
         CurrentDocument = document;
         BuildRecentList();
@@ -257,7 +266,7 @@ public partial class MainWindow : Window
         int shown = 0;
         foreach (var session in Sessions.Take(4))
         {
-            bool current = CurrentDocument.Session == session && _currentKey == "viewer";
+            bool current = CurrentDocument?.Session == session && _currentKey == "viewer";
             var target = session;
             AddRecentRow(Ic.Pdf, null, (session.IsDirty ? "• " : "") + System.IO.Path.GetFileNameWithoutExtension(session.FileName), session.File.PageCount.ToString(),
                 session.FilePath ?? "Not saved yet", current, () => OpenDocument(target.ToDocument()));
@@ -269,12 +278,8 @@ public partial class MainWindow : Window
             AddRecentRow(Ic.Document, null, System.IO.Path.GetFileNameWithoutExtension(path), "", $"{path}\nOpened {When.Ago(r.Opened).ToLowerInvariant()}", false, () => FileActions.OpenPath(path));
             shown++;
         }
-        foreach (var doc in SampleDocs.Recent.Take(Math.Max(2, 6 - shown)))
-        {
-            bool current = doc == CurrentDocument && _currentKey == "viewer";
-            var target = doc;
-            AddRecentRow(null, doc.Color, doc.Title, doc.Pages.Length.ToString(), $"{doc.FileName} (sample)\n{doc.Kind} · {doc.PageCountText}", current, () => OpenDocument(target));
-        }
+        if (shown == 0)
+            AddRecentRow(Ic.Files, null, "Open a PDF…", "", "Open a PDF file (Ctrl+O), or drop one anywhere in this window", false, FileActions.OpenWithDialog);
     }
 
     private void AddRecentRow(string? glyph, string? dot, string title, string right, string tip, bool current, Action open)
@@ -331,7 +336,7 @@ public partial class MainWindow : Window
     /// <summary>Ctrl+F outside the viewer opens the current document in the viewer with Find ready.</summary>
     private void FocusFind()
     {
-        if (CurrentPage is not ViewerView) OpenDocument(CurrentDocument);
+        if (CurrentPage is not ViewerView && CurrentDocument != null) OpenDocument(CurrentDocument);
         if (CurrentPage is ViewerView v) Dispatcher.BeginInvoke(new Action(() => v.FocusSearch()), DispatcherPriority.Loaded);
     }
     private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");
@@ -344,7 +349,7 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.O: FileActions.OpenWithDialog(); e.Handled = true; break;
-                case Key.P when CurrentPage is not ViewerView: Printing.Print(CurrentDocument, 1); e.Handled = true; break;
+                case Key.P when CurrentPage is not ViewerView && CurrentDocument != null: Printing.Print(CurrentDocument, 1); e.Handled = true; break;
                 case Key.F when CurrentPage is not ViewerView: FocusFind(); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
             }

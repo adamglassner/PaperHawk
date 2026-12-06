@@ -14,7 +14,7 @@ public sealed class ProtectView : UserControl
         root.Children.Add(ToolKit.Header(Ic.Protect, "Protect", "Add a password, black out private details for good and remove hidden information before you share."));
         root.Children.Add(ToolKit.TargetBar("protect", "Protect"));
         var doc = ToolKit.Target;
-        var session = doc.Session;
+        var session = doc?.Session;
 
         // Password
         var pw = new StackPanel { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
@@ -68,7 +68,10 @@ public sealed class ProtectView : UserControl
             MainWindow.Instance?.OpenDocument(s.ToDocument());
             if (MainWindow.Instance?.CurrentPage is ViewerView v) v.SetTool(ViewerTool.Redact);
         }, "PrimaryButton").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left));
-        redact.Children.Add(ToolKit.Soon("Find and redact (phone numbers, emails…)", "Redact whole pages"));
+        var finds = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        finds.Children.Add(Ui.LabeledButton("Find and redact…", Ic.Search, () => FindAndRedact()).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        finds.Children.Add(Ui.LabeledButton("Redact whole pages…", Ic.Pages, () => RedactPages()).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        redact.Children.Add(finds);
         root.Children.Add(ToolKit.Card("Redact", Ic.Redact, "Drag boxes over names, numbers or pictures in the viewer, then apply. Pages with redactions become pictures, so what was under the boxes is gone for good, not just covered.", redact));
 
         // Hidden information
@@ -88,7 +91,10 @@ public sealed class ProtectView : UserControl
         }).Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 6, 0, 0); }));
         root.Children.Add(ToolKit.Card("Remove hidden information", Ic.Eye, "Before sharing, take out details people can't see on the page.", hidden));
 
-        root.Children.Add(ToolKit.Card("More protection", Ic.Certificate, null, ToolKit.Soon("Certificate encryption", "Certificate signatures", "AES-256 settings")));
+        var more = new WrapPanel();
+        more.Children.Add(Ui.LabeledButton("Sign with a digital ID", Ic.Certificate, () => MainWindow.Instance?.GoTo("certificates")).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        more.Children.Add(Ui.LabeledButton("Request e-signatures", Ic.DocSign, () => MainWindow.Instance?.GoTo("request")).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        root.Children.Add(ToolKit.Card("Signatures", Ic.Certificate, "A certificate signature proves who signed and shows if anything changes afterwards.", more));
         Content = root;
     }
 
@@ -99,4 +105,16 @@ public sealed class ProtectView : UserControl
         session.Permissions = permissions;
         session.MarkDirty();
     }
+
+    private static ViewerView? OpenViewer()
+    {
+        var s = ToolKit.RequireSession("protect", "Redact");
+        if (s == null) return null;
+        MainWindow.Instance?.OpenDocument(s.ToDocument());
+        return MainWindow.Instance?.CurrentPage as ViewerView;
+    }
+
+    private static void FindAndRedact() => OpenViewer()?.FindAndRedact();
+
+    private static void RedactPages() => OpenViewer()?.RedactPages();
 }

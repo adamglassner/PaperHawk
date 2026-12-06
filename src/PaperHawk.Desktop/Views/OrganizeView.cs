@@ -30,7 +30,7 @@ public sealed class OrganizeView : UserControl
         var root = new StackPanel();
         root.Children.Add(ToolKit.Header(Ic.Pages, "Organize pages", "Select pages, then rotate, move, delete, insert or save them as a new PDF."));
         root.Children.Add(ToolKit.TargetBar("organize", "Organize pages"));
-        _session = ToolKit.Target.Session;
+        _session = ToolKit.Target?.Session;
         if (_session == null)
         {
             root.Children.Add(Empty());
@@ -52,7 +52,7 @@ public sealed class OrganizeView : UserControl
         var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 30, 0, 30) };
         sp.Children.Add(Ui.Icon(Ic.Pages, 32, "Brush.Accent").Also(i => i.HorizontalAlignment = HorizontalAlignment.Center));
         sp.Children.Add(Ui.Text("Open a PDF to organize its pages", size: 16, weight: FontWeights.SemiBold).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 10, 0, 4); }));
-        sp.Children.Add(Ui.Text("Or make a PDF copy of the sample above to try it.", muted: true).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+        sp.Children.Add(Ui.Text("Or drop one anywhere in this window.", muted: true).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
         sp.Children.Add(Ui.LabeledButton("Open a PDF…", Ic.Files, FileActions.OpenWithDialog, "PrimaryButton").Also(b => { b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 16, 0, 0); }));
         return Ui.Card(sp);
     }

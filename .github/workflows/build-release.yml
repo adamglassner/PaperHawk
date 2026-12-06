@@ -63,8 +63,10 @@ jobs:
             exit 1
           }
 
-      - name: Self-test (every page, sample document and page, both themes)
+      - name: Self-test (every page and tool, both themes)
         shell: pwsh
+        env:
+          PAPERHAWK_TEST_OUT: ${{ runner.temp }}/testout
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $p = Start-Process dist/PaperHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
@@ -113,6 +115,24 @@ jobs:
           elseif ($p.ExitCode -ne 0) { Write-Host "::warning::Screenshot run reported $($p.ExitCode) problem(s)" }
           Get-ChildItem screenshots -Filter *.error.txt | ForEach-Object { Write-Host "::warning::$($_.Name): $(((Get-Content $_ -Raw) -split "`n" | Select-Object -First 3) -join ' | ')" }
 
+      # Manual runs from a work branch: share what the tests made (signed PDFs, Office files) and the screenshots
+      # on a throwaway branch for review.
+      - name: Share test files for review
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'review'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          if (Test-Path "$env:RUNNER_TEMP/testout") { Copy-Item "$env:RUNNER_TEMP/testout" (Join-Path $out 'testout') -Recurse }
+          if (Test-Path screenshots) { Copy-Item screenshots (Join-Path $out 'screenshots') -Recurse }
+          Set-Location $out
+          git init -q
+          git config user.name 'CI'
+          git config user.email 'ci@example.com'
+          git add -A
+          git commit -q -m "Review files from ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ci-screenshots-tmp
+
       - uses: actions/upload-artifact@v4
         with:
           name: PaperHawk-${{ steps.ver.outputs.version }}
@@ -136,7 +156,7 @@ jobs:
           make_latest: true
           name: PaperHawk ${{ steps.ver.outputs.version }}
           body: |
-            PaperHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the PDF reader and editor from Bytehawk Studio (an Adobe Acrobat replacement). Open your own PDFs to read, search, highlight, comment, fill in and sign them; organize and combine pages; export, compress, password-protect and redact; and recognize text in scans. See CHANGELOG.md for what changed.
+            PaperHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the PDF reader and editor from Bytehawk Studio (an Adobe Acrobat replacement). Read, search, comment on, fill in and sign PDFs; edit their text; make fillable forms; sign with a digital ID and request signatures; export to Word, Excel and PowerPoint; compare, measure, translate and check accessibility; organize, combine, compress, protect and redact; scan and recognize text. See CHANGELOG.md for what changed.
 
             - **PaperHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **PaperHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `PaperHawk.exe`. No install or .NET needed.

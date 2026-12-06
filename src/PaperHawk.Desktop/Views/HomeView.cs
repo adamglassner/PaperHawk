@@ -6,8 +6,8 @@ using PaperHawk.Services;
 
 namespace PaperHawk.Views;
 
-/// <summary>Home: greeting with quick actions, documents to continue reading, things waiting for you, recent comments
-/// and recommended tools. Uses the sample documents.</summary>
+/// <summary>Home: greeting with quick actions, PDFs to continue reading, open PDFs that need you, your signature
+/// requests and recommended tools.</summary>
 public sealed class HomeView : UserControl
 {
     public HomeView()
@@ -17,11 +17,14 @@ public sealed class HomeView : UserControl
 
         root.Children.Add(SectionHeader("Continue reading", "All files", () => MainWindow.Instance?.GoTo("files")));
         var real = App.Settings.RecentFiles.Where(r => r.Exists).Take(4).ToList();
-        var samples = SampleDocs.Recent.Take(4 - real.Count).ToList();
-        var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -14, 22) };
-        foreach (var r in real) cards.Children.Add(FileCard(r).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
-        foreach (var d in samples) cards.Children.Add(DocCard(d).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
-        root.Children.Add(cards);
+        if (real.Count == 0) root.Children.Add(EmptyRecent());
+        else
+        {
+            var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -14, 22) };
+            foreach (var r in real) cards.Children.Add(FileCard(r).Also(c => c.Margin = new Thickness(0, 0, 14, 0)));
+            for (int i = real.Count; i < 4; i++) cards.Children.Add(new Border());
+            root.Children.Add(cards);
+        }
 
         var mid = new Grid { Margin = new Thickness(0, 0, 0, 18) };
         mid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -30,7 +33,7 @@ public sealed class HomeView : UserControl
         mid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
         mid.ColumnDefinitions.Add(new ColumnDefinition());
         mid.Children.Add(WaitingForYou().At(0));
-        mid.Children.Add(RecentComments().At(2));
+        mid.Children.Add(Requests().At(2));
         mid.Children.Add(Recommended().At(4));
         root.Children.Add(mid);
         Content = root;
@@ -57,8 +60,6 @@ public sealed class HomeView : UserControl
         title.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont");
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.HeroText");
         text.Children.Add(title);
-        int comments = SampleDocs.All.Sum(d => d.CommentCount);
-        int toSign = SampleDocs.All.Count(d => d.NeedsSignature);
         text.Children.Add(Ui.Text($"{DateTime.Now:dddd, MMMM d}", size: 14, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
         int open = MainWindow.Instance?.Sessions.Count ?? 0;
         string line = open > 0 ? $"{open} PDF{(open == 1 ? "" : "s")} open" : "Open a PDF or drop one here";
@@ -95,35 +96,14 @@ public sealed class HomeView : UserControl
         return dock;
     }
 
-    /// <summary>A card with the document's first page, where you left off and a progress bar.</summary>
-    private static FrameworkElement DocCard(PdfDocument d)
+    private static FrameworkElement EmptyRecent()
     {
-        var sp = new StackPanel();
-        var preview = new Border { Height = 150, CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 14) };
-        preview.SetResourceReference(Border.BackgroundProperty, "Brush.Canvas");
-        var page = PageRenderer.Render(d.Pages[Math.Clamp(d.LastPage, 1, d.Pages.Length) - 1], interactive: false).Paper;
-        var thumb = new Viewbox { Width = 150, Stretch = System.Windows.Media.Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 0, 0), Child = page };
-        thumb.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 1.5, Opacity = 0.2, Direction = 270 };
-        preview.Child = thumb;
-        sp.Children.Add(preview);
-
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-        top.Children.Add(Ui.Dot(d.Color, 8).Also(x => { x.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(x, Dock.Left); }));
-        if (d.Starred) top.Children.Add(Ui.Icon(Ic.Star, 13, "Brush.Amber", filled: true).Also(i => DockPanel.SetDock(i, Dock.Right)));
-        top.Children.Add(Ui.Text(d.Kind, muted: true, size: 11.5));
-        sp.Children.Add(top);
-        sp.Children.Add(Ui.Text(d.Title, size: 14.5, weight: FontWeights.SemiBold));
-        sp.Children.Add(Ui.Text(d.FileName, muted: true, size: 11.5).Also(t => t.Margin = new Thickness(0, 2, 0, 10)));
-        sp.Children.Add(Ui.Progress(100.0 * d.LastPage / d.Pages.Length).Also(p => p.Margin = new Thickness(0, 0, 0, 8)));
-        var foot = new DockPanel();
-        foot.Children.Add(Ui.Text(When.Ago(d.LastOpened), muted: true, size: 11.5).Also(t => DockPanel.SetDock(t, Dock.Right)));
-        foot.Children.Add(Ui.Text($"Page {d.LastPage} of {d.Pages.Length}", size: 11.5, brushKey: "Brush.Accent"));
-        sp.Children.Add(foot);
-
-        var button = new Button { Style = Ui.S("CardButton"), Content = new Border { Style = Ui.S("Card"), Padding = new Thickness(14, 14, 14, 14), Child = sp }, ToolTip = $"Open on page {d.LastPage}" };
-        button.Click += (_, _) => MainWindow.Instance?.OpenDocument(d, d.LastPage);
-        System.Windows.Automation.AutomationProperties.SetName(button, d.Title);
-        return button;
+        var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 18) };
+        sp.Children.Add(Ui.Icon(Ic.Pdf, 30, "Brush.Accent", true).Also(i => i.HorizontalAlignment = HorizontalAlignment.Center));
+        sp.Children.Add(Ui.Text("No PDFs yet", size: 15, weight: FontWeights.SemiBold).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 10, 0, 4); }));
+        sp.Children.Add(Ui.Wrap("PDFs you open show up here so you can pick up where you left off. Drop one anywhere in this window to start.", muted: true, size: 13).Also(t => { t.TextAlignment = TextAlignment.Center; t.MaxWidth = 440; }));
+        sp.Children.Add(Ui.LabeledButton("Open a PDF…", Ic.Files, FileActions.OpenWithDialog, "PrimaryButton").Also(b => { b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 14, 0, 0); }));
+        return Ui.Card(sp).Also(c => c.Margin = new Thickness(0, 0, 0, 22));
     }
 
     /// <summary>A recent PDF from disk: first-page picture (drawn in the background), name and where you left off.</summary>
@@ -195,42 +175,29 @@ public sealed class HomeView : UserControl
     {
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Signature, "Waiting for you"));
-        var list = SampleDocs.All.Where(d => d.NeedsSignature || d.IsForm || d.IsScan).ToList();
-        foreach (var d in list)
+        var docs = (MainWindow.Instance?.Sessions ?? []).Select(x => { try { return x.ToDocument(); } catch { return null; } }).Where(d => d != null && (d.NeedsSignature || d.IsForm || d.IsScan)).Cast<PdfDocument>().ToList();
+        foreach (var d in docs)
         {
             var (what, brush) = d.NeedsSignature ? ("Sign", "Brush.Warn") : d.IsForm ? ("Fill in", "Brush.Accent") : ("Recognize text", "Brush.TextMuted");
-            int page = d.NeedsSignature
-                ? d.Pages.First(p => p.Blocks.Any(b => b.Kind == BlockKind.Signature && b.Value.Length == 0)).Number
-                : 1;
+            int page = d.NeedsSignature ? d.Fields.First(f => f.NeedsSigning).Page + 1 : 1;
             sp.Children.Add(Row(d.IsScan ? Ic.Scan : d.NeedsSignature ? Ic.Signature : Ic.Form, brush, d.Title, $"{d.Kind} · {d.PageCountText}", what, () => MainWindow.Instance?.OpenDocument(d, page), brush));
         }
-        if (list.Count == 0) sp.Children.Add(Ui.Text("Nothing waiting. Nice.", muted: true, size: 13));
+        if (docs.Count == 0) sp.Children.Add(Ui.Wrap("Nothing waiting. Open PDFs with forms to fill in, signature fields or scans show up here.", muted: true, size: 13));
         return Ui.Card(sp);
     }
 
-    private static FrameworkElement RecentComments()
+    private static FrameworkElement Requests()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.CardHeader(Ic.Comments, "Recent comments"));
-        foreach (var a in SampleDocs.All.SelectMany(d => d.Annotations).OrderByDescending(x => x.Date).Take(4))
+        sp.Children.Add(Ui.CardHeader(Ic.DocSign, "Requests", null, new Button { Style = Ui.S("LinkButton"), Content = "New" }
+            .Also(b => b.Click += (_, _) => MainWindow.Instance?.GoTo("request"))));
+        var list = App.Settings.SignRequests.OrderByDescending(r => r.Created).Take(4).ToList();
+        foreach (var r in list)
         {
-            var b = new Button { Style = Ui.S("BaseButton"), HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(-10, 0, -10, 0) };
-            var row = new DockPanel();
-            row.Children.Add(ViewerView.Avatar(a.Author, 28).Also(x => { x.Margin = new Thickness(0, 0, 11, 0); x.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(x, Dock.Left); }));
-            var texts = new StackPanel();
-            var head = new DockPanel();
-            head.Children.Add(Ui.Text(When.Ago(a.Date), muted: true, size: 11.5).Also(t => { t.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); }));
-            head.Children.Add(Ui.Text(a.Author, size: 13, weight: FontWeights.SemiBold));
-            texts.Children.Add(head);
-            texts.Children.Add(Ui.Text(a.Text.Length > 0 ? a.Text : "Highlighted text", size: 12.5));
-            texts.Children.Add(Ui.Text($"{a.Page.Document.Title} · page {a.Page.Number}", muted: true, size: 11.5));
-            row.Children.Add(texts);
-            b.Content = row;
-            var target = a;
-            b.Click += (_, _) => MainWindow.Instance?.OpenComment(target);
-            System.Windows.Automation.AutomationProperties.SetName(b, $"Comment from {a.Author}");
-            sp.Children.Add(b);
+            string brush = r.Completed ? "Brush.Accent" : "Brush.Warn";
+            sp.Children.Add(Row(r.Completed ? Ic.CheckCircle : Ic.Clock, brush, r.Title, $"{r.Signers.Count(x => x.Signed)} of {r.Signers.Count} signed · {When.Ago(r.Created)}", r.Completed ? "Done" : "Open", () => MainWindow.Instance?.GoTo("request"), brush));
         }
+        if (list.Count == 0) sp.Children.Add(Ui.Wrap("Send a PDF to others to sign and follow who has signed here.", muted: true, size: 13));
         return Ui.Card(sp);
     }
 
@@ -239,7 +206,7 @@ public sealed class HomeView : UserControl
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Sparkle, "Tools", null, new Button { Style = Ui.S("LinkButton"), Content = "All tools" }
             .Also(b => b.Click += (_, _) => MainWindow.Instance?.GoTo("tools"))));
-        var picks = new[] { "Edit PDF", "Fill & Sign", "Combine files", "Export PDF" };
+        var picks = new[] { "Edit PDF", "Fill & Sign", "Request e-signatures", "Export PDF" };
         foreach (var name in picks)
         {
             var tool = ToolsView.Groups.SelectMany(g => g.Tools).First(t => t.Name == name);

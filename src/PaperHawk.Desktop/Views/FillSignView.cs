@@ -40,8 +40,22 @@ public sealed class FillSignView : UserControl
         saved.Children.Add(SignatureTile(true));
         root.Children.Add(ToolKit.Card("Your signature and initials", Ic.DocSign, "Saved on this computer only.", saved));
 
-        root.Children.Add(ToolKit.Card("Signing with others", Ic.People, null,
-            ToolKit.Soon("Request signatures by email", "Track who has signed", "Fill in interactive form fields", "Certificate (digital ID) signatures")));
+        var more = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -12, 0) };
+        void Go(string glyph, string label, string text, string key)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(Ui.Icon(glyph, 22, "Brush.Accent").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(0, 0, 0, 10); }));
+            sp.Children.Add(Ui.Text(label, size: 14.5, weight: FontWeights.SemiBold));
+            sp.Children.Add(Ui.Wrap(text, muted: true, size: 12.5, lineHeight: 18).Also(t => t.Margin = new Thickness(0, 4, 0, 0)));
+            var b = new Button { Style = Ui.S("CardButton"), Content = new Border { Style = Ui.S("Card"), Padding = new Thickness(16, 14, 16, 14), Child = sp, MinHeight = 120 }, Margin = new Thickness(0, 0, 12, 12) };
+            b.Click += (_, _) => MainWindow.Instance?.GoTo(key);
+            System.Windows.Automation.AutomationProperties.SetName(b, label);
+            more.Children.Add(b);
+        }
+        Go(Ic.DocSign, "Request e-signatures", "Send a PDF to others to sign and follow who has signed.", "request");
+        Go(Ic.Certificate, "Sign with a digital ID", "A certificate signature that shows if the PDF changes later.", "certificates");
+        Go(Ic.Form, "Prepare a form", "Add fields people can type into, tick and sign.", "forms");
+        root.Children.Add(ToolKit.Card("More ways to sign", Ic.People, "Fields in a PDF's own form can be filled in right on the page in the viewer.", more));
         Content = root;
     }
 

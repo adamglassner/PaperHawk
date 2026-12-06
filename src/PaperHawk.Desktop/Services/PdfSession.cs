@@ -146,7 +146,8 @@ public sealed class PdfSession : IDisposable
     }
 
     /// <summary>The bytes as they'll be written (protected again if the file has a password).</summary>
-    public byte[] BytesForSaving() => string.IsNullOrEmpty(Password) ? Bytes : PdfOps.Protect(Bytes, Password, null, Permissions);
+    /// <remarks>Signed PDFs are saved as they are: protecting them again would rewrite the file and break the signatures.</remarks>
+    public byte[] BytesForSaving() => string.IsNullOrEmpty(Password) || PdfSigning.HasSignatures(Bytes) ? Bytes : PdfOps.Protect(Bytes, Password, null, Permissions);
 
     /// <summary>Saves to <paramref name="path"/> (or the current file). Writes to a temporary file first so a failed save
     /// never damages the original.</summary>
@@ -183,6 +184,12 @@ public sealed class PdfSession : IDisposable
         try { info = PdfOps.ReadInfo(Bytes); } catch { info = new PdfInfo("", "", "", "", "", "", null, null, "1.7"); }
         try { annots = PdfOps.ReadAnnotations(Bytes); } catch { annots = []; }
         try { outline = PdfOps.ReadOutline(Bytes); } catch { outline = []; }
+        List<FormField> fields;
+        try { fields = PdfOps.ReadFields(Bytes); } catch { fields = []; }
+        bool signed = false;
+        try { signed = PdfSigning.HasSignatures(Bytes); } catch { }
+        string requestedBy = "", requestedByEmail = "";
+        try { (requestedBy, requestedByEmail, _) = SignRequests.RequestedBy(Bytes); } catch { }
 
         var pages = new PdfPage[file.PageCount];
         for (int i = 0; i < pages.Length; i++)
@@ -197,6 +204,7 @@ public sealed class PdfSession : IDisposable
                     "StrikeOut" => AnnotationKind.StrikeOut,
                     "Text" or "FreeText" => AnnotationKind.Note,
                     "Ink" => AnnotationKind.Ink,
+                    "Line" or "Polygon" or "PolyLine" when a.Intent.EndsWith("Dimension", StringComparison.Ordinal) => AnnotationKind.Measure,
                     "Square" or "Circle" or "Line" or "Polygon" or "PolyLine" => AnnotationKind.Shape,
                     _ => AnnotationKind.Other,
                 };
@@ -205,8 +213,11 @@ public sealed class PdfSession : IDisposable
                 {
                     try
                     {
-                        var inside = file.Characters(i).Where(c => a.Area.Contains(new System.Windows.Point(c.Box.X + c.Box.Width / 2, c.Box.Y + c.Box.Height / 2))).ToList();
-                        quote = PdfFile.CharsToText(inside).Trim();
+                        // From the first to the last character under the comment, spaces included.
+                        var chars = file.Characters(i);
+                        bool Under(PdfChar c) => c.Box.Width > 0 && a.Area.Contains(new System.Windows.Point(c.Box.X + c.Box.Width / 2, c.Box.Y + c.Box.Height / 2));
+                        int first = Array.FindIndex(chars, Under), last = Array.FindLastIndex(chars, Under);
+                        if (first >= 0) quote = PdfFile.CharsToText(chars[first..(last + 1)]).Trim();
                     }
                     catch { /* text is a nicety */ }
                 }
@@ -221,7 +232,7 @@ public sealed class PdfSession : IDisposable
                     Quote = quote,
                 });
             }
-            pages[i] = new PdfPage { Number = i + 1, CustomWidth = file.PageSizes[i].Width, CustomHeight = file.PageSizes[i].Height, Annotations = list };
+            pages[i] = new PdfPage { Number = i + 1, Width = file.PageSizes[i].Width, Height = file.PageSizes[i].Height, Annotations = list };
         }
 
         var fi = FilePath != null ? new FileInfo(FilePath) : null;
@@ -237,7 +248,6 @@ public sealed class PdfSession : IDisposable
             Subject = info.Subject,
             Keywords = info.Keywords,
             Folder = FilePath != null ? Path.GetDirectoryName(FilePath) ?? "" : "Not saved yet",
-            Color = "#C42F3D",
             SizeKb = Bytes.Length / 1024.0,
             Created = info.Created ?? fi?.CreationTime ?? DateTime.Now,
             Modified = info.Modified ?? fi?.LastWriteTime ?? DateTime.Now,
@@ -246,8 +256,11 @@ public sealed class PdfSession : IDisposable
             IsScan = scan,
             PdfVersion = info.Version,
             Producer = string.Join(", ", new[] { info.Creator, info.Producer }.Where(s => s.Length > 0).Distinct()) is { Length: > 0 } p ? p : "Unknown",
-            Security = Password != null ? "Password to open" : "No security",
-            Font = "Segoe UI",
+            Security = Password != null ? "Password to open" : signed ? "Signed with a certificate" : "No security",
+            Fields = fields,
+            HasSignatures = signed,
+            RequestedBy = requestedBy,
+            RequestedByEmail = requestedByEmail,
             Pages = pages,
             Outline = outline.Where(o => o.Page >= 0).Select(o => new OutlineItem(o.Title, o.Page + 1, Math.Min(o.Level, 4))).ToArray(),
             Session = this,

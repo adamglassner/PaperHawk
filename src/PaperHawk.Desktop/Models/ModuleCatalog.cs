@@ -21,7 +21,7 @@ public static class ModuleCatalog
     public static readonly ModuleInfo Files = new()
     {
         Key = "files", Title = "Files", Glyph = Ic.Files, IsComingSoon = false,
-        Tagline = "Your recent PDFs and the built-in samples.",
+        Tagline = "Your recent and open PDFs.",
     };
 
     public static readonly ModuleInfo Tools = new()
@@ -209,7 +209,18 @@ public static class ModuleCatalog
         ],
     };
 
-    public static IEnumerable<ModuleInfo> All => Sidebar.Append(Settings);
+    /// <summary>Tool pages opened from All tools (not in the sidebar).</summary>
+    public static readonly IReadOnlyList<ModuleInfo> Pages =
+    [
+        new() { Key = "forms", IsComingSoon = false, Title = "Prepare a form", Glyph = Ic.Form, Tagline = "Turn a PDF into a fillable form." },
+        new() { Key = "request", IsComingSoon = false, Title = "Request e-signatures", Glyph = Ic.DocSign, Tagline = "Send a PDF to others to sign and follow along." },
+        new() { Key = "certificates", IsComingSoon = false, Title = "Certificates", Glyph = Ic.Certificate, Tagline = "Sign with a digital ID and check signatures." },
+        new() { Key = "compare", IsComingSoon = false, Title = "Compare files", Glyph = Ic.Compare, Tagline = "See what changed between two versions." },
+        new() { Key = "accessibility", IsComingSoon = false, Title = "Accessibility check", Glyph = Ic.Accessibility, Tagline = "Find and fix problems for screen readers." },
+        new() { Key = "translate", IsComingSoon = false, Title = "Translate", Glyph = Ic.Translate, Tagline = "Translate a PDF and keep its layout." },
+    ];
+
+    public static IEnumerable<ModuleInfo> All => Sidebar.Concat(Pages).Append(Settings);
 
     public static ModuleInfo? Find(string key) => All.FirstOrDefault(m => m.Key == key);
 }

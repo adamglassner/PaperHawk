@@ -57,7 +57,7 @@ public sealed class NewAnnotation
 }
 
 /// <summary>A comment read from a PDF.</summary>
-public sealed record PdfAnnotationInfo(int Page, int Index, string Subtype, string Author, string Contents, DateTime? Date, Rect Area);
+public sealed record PdfAnnotationInfo(int Page, int Index, string Subtype, string Author, string Contents, DateTime? Date, Rect Area, string Intent = "");
 
 public sealed record PdfInfo(string Title, string Author, string Subject, string Keywords, string Creator, string Producer,
     DateTime? Created, DateTime? Modified, string Version);
@@ -70,7 +70,7 @@ public sealed record PdfPermissions(bool Print = true, bool Copy = true, bool Ed
 /// bytes, which keeps undo simple (see <see cref="PdfSession"/>). Page numbers are 0-based here.
 /// Positions are in page units as the page is shown on screen; they're converted to PDF space here, rotation included.
 /// </summary>
-public static class PdfOps
+public static partial class PdfOps
 {
     private static PdfDoc Open(byte[] bytes, PdfDocumentOpenMode mode = PdfDocumentOpenMode.Modify)
         => PdfReader.Open(new MemoryStream(bytes), mode);
@@ -593,7 +593,7 @@ public static class PdfOps
             {
                 var d = Resolve(annots.Elements[i]);
                 if (d == null) continue;
-                string subtype = d.Elements.GetName("/Subtype");
+                string subtype = GS(d, "/Subtype");
                 if (SkippedSubtypes.Contains(subtype)) continue;
                 var rect = d.Elements.GetArray("/Rect");
                 Rect area = Rect.Empty;
@@ -603,7 +603,7 @@ public static class PdfOps
                     var b = ToShown(g, rect.Elements.GetReal(2), rect.Elements.GetReal(3));
                     area = new Rect(new Point(a.X * PdfFile.UnitsPerPoint, a.Y * PdfFile.UnitsPerPoint), new Point(b.X * PdfFile.UnitsPerPoint, b.Y * PdfFile.UnitsPerPoint));
                 }
-                list.Add(new PdfAnnotationInfo(p, i, subtype.TrimStart('/'), d.Elements.GetString("/T"), d.Elements.GetString("/Contents"), ParsePdfDate(d.Elements.GetString("/M")), area));
+                list.Add(new PdfAnnotationInfo(p, i, subtype.TrimStart('/'), GS(d, "/T"), GS(d, "/Contents"), ParsePdfDate(GS(d, "/M")), area, GS(d, "/IT").TrimStart('/')));
             }
         }
         return list;

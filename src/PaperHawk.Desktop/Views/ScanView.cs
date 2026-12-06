@@ -6,8 +6,8 @@ using PaperHawk.Services;
 
 namespace PaperHawk.Views;
 
-/// <summary>Scan &amp; OCR: recognize the text in scanned pages with Windows' built-in OCR, copy it, save it as text,
-/// or make the PDF searchable by adding the text to the pages invisibly.</summary>
+/// <summary>Scan &amp; OCR: scan paper from a scanner into a PDF, recognize the text in scanned pages with Windows'
+/// built-in OCR, copy it, save it as text, or make the PDF searchable by adding the text to the pages invisibly.</summary>
 public sealed class ScanView : UserControl
 {
     private readonly TextBox _result = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 220, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Segoe UI") };
@@ -16,9 +16,10 @@ public sealed class ScanView : UserControl
     public ScanView()
     {
         var root = new StackPanel();
-        root.Children.Add(ToolKit.Header(Ic.Scan, "Scan & OCR", "Recognize the text in scanned pages so you can search, copy and read it aloud."));
-        root.Children.Add(ToolKit.TargetBar("scan", "Scan & OCR"));
+        root.Children.Add(ToolKit.Header(Ic.Scan, "Scan & OCR", "Scan paper into a PDF, and recognize the text in scans so you can search, copy and read it aloud."));
         var languages = Ocr.Languages();
+        root.Children.Add(ScannerCard(languages.Count > 0));
+        root.Children.Add(ToolKit.TargetBar("scan", "Scan & OCR"));
 
         var body = new StackPanel();
         if (languages.Count == 0)
@@ -59,14 +60,116 @@ public sealed class ScanView : UserControl
         after.Children.Add(Ui.LabeledButton("Save as text…", Ic.Save, () =>
         {
             if (_result.Text.Length == 0) return;
-            var path = FileActions.PickSavePath(Path.GetFileNameWithoutExtension(ToolKit.Target.FileName) + ".txt", "Text files (*.txt)|*.txt");
+            var path = FileActions.PickSavePath(Path.GetFileNameWithoutExtension(ToolKit.Target?.FileName ?? "Recognized text") + ".txt", "Text files (*.txt)|*.txt");
             if (path != null) { File.WriteAllText(path, _result.Text); Toaster.Show($"Saved {Path.GetFileName(path)}."); }
         }));
         body.Children.Add(after);
         root.Children.Add(ToolKit.Card("Recognize text", Ic.Scan, "Uses the text recognition built into Windows, on this computer. Nothing is uploaded.", body));
-        root.Children.Add(ToolKit.Card("Scanning", Ic.Image, "Turn photos of paper into a PDF with Create PDF > From pictures, then recognize the text here.",
-            ToolKit.Soon("Scan from a scanner", "Straighten pages", "Clean up the background", "Recognize a whole folder")));
         Content = root;
+    }
+
+    private static FrameworkElement ScannerCard(bool canRecognize)
+    {
+        var s = App.Settings;
+        var body = new StackPanel { MaxWidth = 700, HorizontalAlignment = HorizontalAlignment.Left };
+        var list = new StackPanel();
+        var status = Ui.Text("Looking for scanners…", muted: true, size: 12.5);
+        list.Children.Add(status);
+        body.Children.Add(HawkDialog.Field("Scanner", list));
+        var source = HawkDialog.Choices(["Automatic", "Flatbed (glass)", "Feeder"], s.ScanSource switch { "Flatbed" => 1, "Feeder" => 2, _ => 0 });
+        body.Children.Add(HawkDialog.Field("Paper", source));
+        var color = HawkDialog.Choices(["Color", "Gray", "Black and white"], s.ScanColor switch { "Gray" => 1, "BlackWhite" => 2, _ => 0 });
+        body.Children.Add(HawkDialog.Field("Color", color));
+        int[] dpis = [150, 200, 300];
+        var dpi = HawkDialog.Choices(["150 DPI", "200 DPI (recommended)", "300 DPI"], Math.Max(0, Array.IndexOf(dpis, s.ScanDpi)));
+        body.Children.Add(HawkDialog.Field("Resolution", dpi));
+        var recognize = HawkDialog.Check("Recognize the text so the PDF is searchable", canRecognize);
+        recognize.IsEnabled = canRecognize;
+        body.Children.Add(recognize);
+        var append = HawkDialog.Check("Add the pages to the end of the open PDF");
+        append.IsEnabled = ToolKit.Target != null;
+        body.Children.Add(append);
+        var progress = Ui.Text("", muted: true, size: 12.5);
+        var scanners = new List<ScannerInfo>();
+        Segmented? picker = null;
+        var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        Button? scan = null;
+        scan = Ui.LabeledButton("Scan", Ic.Scan, () =>
+        {
+            if (picker == null || scanners.Count == 0) return;
+            var chosen = scanners[picker.SelectedIndex];
+            s.ScannerId = chosen.Id;
+            s.ScanSource = source.SelectedIndex switch { 1 => "Flatbed", 2 => "Feeder", _ => "Auto" };
+            s.ScanColor = color.SelectedIndex switch { 1 => "Gray", 2 => "BlackWhite", _ => "Color" };
+            s.ScanDpi = dpis[dpi.SelectedIndex];
+            s.Save();
+            _ = ToolKit.Busy(scan!, "Scanning…", async () =>
+            {
+                var pages = await Scanner.ScanAsync(chosen.Id, s.ScanSource, s.ScanColor, s.ScanDpi, new Progress<string>(p => progress.Text = p));
+                await Finish(pages, recognize.IsChecked == true, append.IsChecked == true, p => progress.Text = p);
+                progress.Text = "";
+            }, "Couldn't scan");
+        }, "PrimaryButton");
+        scan.IsEnabled = false;
+        buttons.Children.Add(scan.Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        buttons.Children.Add(Ui.LabeledButton("Windows scan dialog…", Ic.Image, () =>
+        {
+            try
+            {
+                var page = Scanner.ScanWithDialog(dpis[dpi.SelectedIndex]);
+                if (page != null) _ = Finish([page.Value], recognize.IsChecked == true, append.IsChecked == true, p => progress.Text = p);
+            }
+            catch (Exception ex) { HawkDialog.Error("Couldn't scan", ex.Message); }
+        }).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        Button? again = null;
+        async Task Look()
+        {
+            status.Text = "Looking for scanners…";
+            list.Children.Clear();
+            list.Children.Add(status);
+            scanners = await Scanner.FindAsync();
+            list.Children.Clear();
+            if (scanners.Count == 0)
+            {
+                list.Children.Add(Ui.Wrap("No scanners found. Check that yours is on and connected (or on the same network), then look again. Scanners that only have older drivers work with the Windows scan dialog.", muted: true, size: 12.5));
+                scan.IsEnabled = false;
+                return;
+            }
+            int sel = Math.Max(0, scanners.FindIndex(x => x.Id == s.ScannerId));
+            picker = HawkDialog.Choices(scanners.Select(x => x.Name), sel);
+            list.Children.Add(picker);
+            scan.IsEnabled = true;
+        }
+        again = Ui.LabeledButton("Look again", Ic.Sync, () => _ = Look());
+        buttons.Children.Add(again.Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        body.Children.Add(buttons);
+        body.Children.Add(progress);
+        var card = ToolKit.Card("Scan from a scanner", Ic.Scan, "Scans go straight into a new PDF (or the end of the open one), ready to save.", body);
+        card.Loaded += (_, _) => { if (!SelfTest.IsRunning && !Screenshots.IsRunning) _ = Look(); else { status.Text = "No scanners found."; } };
+        return card;
+    }
+
+    /// <summary>Turns scanned pictures into a PDF (or adds them to the open one), recognizes their text and shows it.</summary>
+    public static async Task Finish(List<(byte[] Image, double Width, double Height)> pages, bool recognize, bool append, Action<string>? progress)
+    {
+        var w = MainWindow.Instance;
+        progress?.Invoke("Making the PDF…");
+        var pdf = await Task.Run(() => PdfOps.FromPictures(pages, "Scan"));
+        PdfSession session;
+        if (append && ToolKit.Target is { } doc)
+        {
+            session = doc.Session;
+            int at = session.File.PageCount;
+            if (!FileActions.Apply(session, b => PdfOps.Insert(b, at, pdf), pages.Count == 1 ? "Add a scanned page" : "Add scanned pages")) return;
+        }
+        else
+        {
+            session = PdfSession.FromBytes(pdf, $"Scan {DateTime.Now:yyyy-MM-dd h.mm tt}");
+            w?.AddSession(session, show: false);
+        }
+        if (recognize && Ocr.IsAvailable) await MakeSearchable(session, null, everyPage: false, progress);
+        w?.OpenDocument(session.ToDocument(), append ? session.File.PageCount - pages.Count + 1 : 1);
+        Toaster.Show(pages.Count == 1 ? "Scanned 1 page." : $"Scanned {pages.Count} pages.");
     }
 
     /// <summary>Recognizes text and keeps it with the open PDF (for Find, copy, read aloud). Returns all the text.</summary>
