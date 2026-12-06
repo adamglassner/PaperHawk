@@ -178,8 +178,8 @@ public static partial class PdfOps
             foreach (var w in widgets)
             {
                 int page = -1;
+                // Only widgets that are on a page count (flattened or orphaned fields are left out).
                 if (pages.TryGetValue(w, out var where)) page = where.Page;
-                else if (w.Elements["/P"] is PdfReference pr) for (int i = 0; i < doc.PageCount; i++) if (ReferenceEquals(doc.Pages[i], pr.Value)) { page = i; break; }
                 if (page < 0) continue;
                 var area = WidgetArea(w, GeomOf(doc.Pages[page]));
                 string v = value;

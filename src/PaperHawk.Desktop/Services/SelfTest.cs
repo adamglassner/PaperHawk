@@ -29,7 +29,8 @@ public static partial class SelfTest
     private static void Fail(string what, Exception ex)
     {
         _failures++;
-        Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message.Replace("\r", "").Replace("\n", " ⏎ ")}");
+        string where = ex is InvalidOperationException ? "" : " @ " + string.Join(" < ", (ex.StackTrace ?? "").Split('\n').Take(4).Select(l => l.Trim().Replace("at PaperHawk.", "")));
+        Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message.Replace("\r", "").Replace("\n", " ⏎ ")}{where}");
     }
 
     /// <summary>Adds a line and rewrites the output file, so a hang still shows how far the test got.</summary>
