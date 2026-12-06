@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.Advanced;
 using PdfSharp.Pdf.IO;
 using PdfPageModel = PdfSharp.Pdf.PdfPage;
 using PdfDoc = PdfSharp.Pdf.PdfDocument;
@@ -650,8 +651,9 @@ public static class PdfOps
     {
         var result = new List<(string, int, int)>();
         var doc = Open(bytes, PdfDocumentOpenMode.Import);
-        var pageIds = new Dictionary<PdfObjectID, int>();
-        for (int i = 0; i < doc.PageCount; i++) pageIds[doc.Pages[i].ObjectID] = i;
+        // Bookmarks point at pages by reference; PDFsharp keeps one reference object per PDF object.
+        var pageRefs = new Dictionary<PdfReference, int>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < doc.PageCount; i++) if (doc.Pages[i].Reference is { } r) pageRefs[r] = i;
         var root = doc.Internals.Catalog.Elements.GetDictionary("/Outlines");
         if (root == null) return result;
         void Walk(PdfDictionary? item, int level)
@@ -664,7 +666,11 @@ public static class PdfOps
                 var dest = item.Elements["/Dest"];
                 if (dest == null && item.Elements.GetDictionary("/A") is { } action) dest = action.Elements["/D"];
                 if (dest is PdfReference dr) dest = dr.Value;
-                if (dest is PdfArray arr && arr.Elements.Count > 0 && arr.Elements[0] is PdfReference pr && pageIds.TryGetValue(pr.ObjectID, out int idx)) page = idx;
+                if (dest is PdfArray arr && arr.Elements.Count > 0 && arr.Elements[0] is PdfReference pr)
+                {
+                    if (pageRefs.TryGetValue(pr, out int idx)) page = idx;
+                    else for (int k = 0; k < doc.PageCount; k++) if (ReferenceEquals(pr.Value, doc.Pages[k])) { page = k; break; }
+                }
                 if (title.Length > 0) result.Add((title, page, level));
                 Walk(item.Elements.GetDictionary("/First"), level + 1);
                 item = item.Elements.GetDictionary("/Next");
@@ -685,7 +691,6 @@ public static class PdfOps
         s.PermitPrint = permissions.Print;
         s.PermitFullQualityPrint = permissions.Print;
         s.PermitExtractContent = permissions.Copy;
-        s.PermitAccessibilityExtractContent = true;
         s.PermitModifyDocument = permissions.Edit;
         s.PermitAssembleDocument = permissions.Edit;
         s.PermitAnnotations = permissions.Comment;
