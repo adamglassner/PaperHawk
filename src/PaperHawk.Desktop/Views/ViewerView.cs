@@ -385,8 +385,8 @@ public sealed class ViewerView : UserControl
 
     // ===== Panels =====
 
-    /// <summary>Below this width there's only room for one side panel next to the pages.</summary>
-    private bool Narrow => IsLoaded && ActualWidth > 0 && ActualWidth < 1060;
+    /// <summary>True when both side panels would leave the pages less than about 600 pixels: then only one stays open.</summary>
+    private bool Narrow => IsLoaded && ActualWidth > 0 && ActualWidth - 52 - _leftPanel.Width - _rightPanel.Width < 600;
 
     public void ShowLeftPanel(LeftPanel panel)
     {
