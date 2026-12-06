@@ -153,9 +153,9 @@ public sealed class ViewerView : UserControl
         _scroll.SizeChanged += (_, _) =>
         {
             // Too little room for the pages with both side panels open: keep the one opened last (the right one).
-            if (IsLoaded && !SelfTest.IsRunning && _scroll.ActualWidth > 0 && _scroll.ActualWidth < 560 && LeftPanel != LeftPanel.None && RightPanel != RightPanel.None)
+            if (TooNarrowForBothPanels())
             {
-                Dispatcher.BeginInvoke(new Action(() => ShowLeftPanel(LeftPanel.None)), DispatcherPriority.Loaded);
+                Dispatcher.BeginInvoke(new Action(() => { if (TooNarrowForBothPanels()) ShowLeftPanel(LeftPanel.None); }), DispatcherPriority.Loaded);
                 return;
             }
             if (ZoomMode == ZoomMode.Custom || !IsLoaded) return;
@@ -173,6 +173,7 @@ public sealed class ViewerView : UserControl
 
         Loaded += (_, _) =>
         {
+            if (TooNarrowForBothPanels()) { ShowLeftPanel(LeftPanel.None); UpdateLayout(); }
             ApplyZoom();
             GoToPage(CurrentPage);
             Focus();
@@ -390,6 +391,8 @@ public sealed class ViewerView : UserControl
     };
 
     // ===== Panels =====
+
+    private bool TooNarrowForBothPanels() => !SelfTest.IsRunning && _scroll.ActualWidth > 0 && _scroll.ActualWidth < 560 && LeftPanel != LeftPanel.None && RightPanel != RightPanel.None;
 
     /// <summary>True when both side panels would leave the pages less than about 600 pixels: then only one stays open.</summary>
     private bool Narrow => IsLoaded && ActualWidth > 0 && ActualWidth - 52 - _leftPanel.Width - _rightPanel.Width < 600;
