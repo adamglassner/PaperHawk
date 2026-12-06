@@ -54,16 +54,16 @@ public sealed class ToolsView : UserControl
     {
         var root = new StackPanel();
         root.Children.Add(Header(out var search));
-        var sections = new List<(TextBlock Label, WrapPanel Grid, List<(FrameworkElement Card, PdfTool Tool)> Cards)>();
+        var sections = new List<(TextBlock Label, UniformGrid Grid, List<(FrameworkElement Card, PdfTool Tool)> Cards)>();
         foreach (var (group, tools) in Groups)
         {
             var label = new TextBlock { Text = group.ToUpperInvariant(), Style = Ui.S("SectionLabel"), Margin = new Thickness(2, 6, 0, 10) };
             root.Children.Add(label);
-            var grid = new WrapPanel { Margin = new Thickness(0, 0, -14, 14) };
+            var grid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -14, 14) };
             var cards = new List<(FrameworkElement, PdfTool)>();
             foreach (var t in tools)
             {
-                var card = Card(t).Also(c => { c.Margin = new Thickness(0, 0, 14, 14); c.Width = 360; });
+                var card = Card(t).Also(c => c.Margin = new Thickness(0, 0, 14, 14));
                 grid.Children.Add(card);
                 cards.Add((card, t));
                 ToolCount++;

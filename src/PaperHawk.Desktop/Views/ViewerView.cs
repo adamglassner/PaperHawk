@@ -86,8 +86,8 @@ public sealed class ViewerView : UserControl
     private readonly ContentControl _leftHost = new() { Focusable = false };
     private readonly ContentControl _rightHost = new() { Focusable = false };
     private readonly ContentControl _banner = new() { Focusable = false };
-    private readonly Border _leftPanel = new() { Width = 220, BorderThickness = new Thickness(0, 0, 1, 0) };
-    private readonly Border _rightPanel = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
+    private readonly Border _leftPanel = new() { Width = 184, BorderThickness = new Thickness(0, 0, 1, 0) };
+    private readonly Border _rightPanel = new() { Width = 304, BorderThickness = new Thickness(1, 0, 0, 0) };
     private readonly Dictionary<LeftPanel, Button> _railButtons = [];
     private readonly Dictionary<RightPanel, Button> _rightButtons = [];
     private readonly Dictionary<PageLayout, RadioButton> _layoutButtons = [];
@@ -385,8 +385,12 @@ public sealed class ViewerView : UserControl
 
     // ===== Panels =====
 
+    /// <summary>Below this width there's only room for one side panel next to the pages.</summary>
+    private bool Narrow => IsLoaded && ActualWidth > 0 && ActualWidth < 1060;
+
     public void ShowLeftPanel(LeftPanel panel)
     {
+        if (panel != LeftPanel.None && Narrow && RightPanel != RightPanel.None && !SelfTest.IsRunning) ShowRightPanel(RightPanel.None);
         LeftPanel = panel;
         foreach (var (p, b) in _railButtons) SetActive(b, p == panel);
         _leftHost.Content = panel switch
@@ -404,6 +408,13 @@ public sealed class ViewerView : UserControl
 
     public void ShowRightPanel(RightPanel panel)
     {
+        if (panel != RightPanel.None && Narrow && LeftPanel != LeftPanel.None && !SelfTest.IsRunning)
+        {
+            LeftPanel = LeftPanel.None;
+            foreach (var (p, b) in _railButtons) SetActive(b, false);
+            _leftHost.Content = null;
+            _leftPanel.Visibility = Visibility.Collapsed;
+        }
         RightPanel = panel;
         foreach (var (p, b) in _rightButtons) SetActive(b, p == panel);
         _commentCards.Clear();
@@ -1689,9 +1700,10 @@ public sealed class ViewerView : UserControl
 
     private FrameworkElement BuildToolbar()
     {
-        var bar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(14, 9, 14, 9) };
+        var bar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(14, 8, 14, 8) };
         bar.SetResourceReference(Border.BackgroundProperty, "Brush.Bg");
         bar.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
+        var rows = new StackPanel();
         var dock = new DockPanel();
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -1727,7 +1739,8 @@ public sealed class ViewerView : UserControl
         DockPanel.SetDock(_docButton, Dock.Left);
         dock.Children.Add(_docButton);
 
-        var groups = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        // Second row: the tools.
+        var groups = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 8, 0, 0) };
         var tools = new StackPanel { Orientation = Orientation.Horizontal };
         tools.Children.Add(ToolRadio(ViewerTool.Select, Ic.Cursor, "Select text (V)"));
         tools.Children.Add(ToolRadio(ViewerTool.Hand, Ic.Hand, "Hand tool: drag to move around (H)"));
@@ -1750,9 +1763,12 @@ public sealed class ViewerView : UserControl
         work.Children.Add(sign);
         work.Children.Add(edit);
         groups.Children.Add(work);
-        dock.Children.Add(groups);
-
-        bar.Child = dock;
+        // The first row's last child fills it (nothing else to add), so give it an empty filler.
+        dock.Children.Add(new Border());
+        rows.Children.Add(dock);
+        rows.Children.Add(new Border { Height = 1, Margin = new Thickness(-14, 8, -14, 0) }.Also(b => b.SetResourceReference(Border.BackgroundProperty, "Brush.Border")));
+        rows.Children.Add(groups);
+        bar.Child = rows;
         return bar;
     }
 
@@ -2087,7 +2103,13 @@ public sealed class ViewerView : UserControl
         row.Children.Add(Small(Ic.RotateCw, "Rotate view right", () => Rotate(90)));
 
         pill.Child = row;
-        return pill;
+        // On narrow windows the controls shrink instead of being cut off.
+        pill.Margin = new Thickness(0);
+        return new Viewbox
+        {
+            Child = pill, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 22),
+        };
     }
 
     private static Button Small(string glyph, string tip, Action click)
@@ -2170,7 +2192,7 @@ public sealed class ViewerView : UserControl
             var frame = new Border
             {
                 BorderThickness = new Thickness(2.5), CornerRadius = new CornerRadius(4), Padding = new Thickness(0),
-                Child = new Viewbox { Width = 124, Stretch = Stretch.Uniform, Child = paper },
+                Child = new Viewbox { Width = 104, Stretch = Stretch.Uniform, Child = paper },
             };
             frame.SetResourceReference(Border.BorderBrushProperty, page.Number == CurrentPage ? "Brush.Accent" : "Brush.Border");
             _thumbs.Add(frame);

@@ -61,7 +61,7 @@ public sealed class HomeView : UserControl
         int toSign = SampleDocs.All.Count(d => d.NeedsSignature);
         text.Children.Add(Ui.Text($"{DateTime.Now:dddd, MMMM d}", size: 14, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
         int open = MainWindow.Instance?.Sessions.Count ?? 0;
-        string line = open > 0 ? $"{open} PDF{(open == 1 ? "" : "s")} open · drop more anywhere in this window" : "Open a PDF, or drop one anywhere in this window";
+        string line = open > 0 ? $"{open} PDF{(open == 1 ? "" : "s")} open" : "Open a PDF or drop one here";
         text.Children.Add(Ui.Text(line, size: 13, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 3, 0, 0)));
         dock.Children.Add(text);
         hero.Child = dock;
