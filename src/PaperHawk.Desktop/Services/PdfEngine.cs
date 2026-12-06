@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Docnet.Core;
 using Docnet.Core.Models;
+using Docnet.Core.Readers;
 
 namespace PaperHawk.Services;
 

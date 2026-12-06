@@ -2,30 +2,35 @@
 
 # PaperHawk
 
-A free PDF viewer and editor for Windows from **Bytehawk Studio**, part of the Hawk suite. It does the job of Adobe Acrobat: read PDFs with thumbnails, bookmarks and comments, and (coming soon) edit, fill in, sign, combine, convert and protect them. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS, WillowWallet, NoteHawk and PlanHawk).
+A free PDF viewer and editor for Windows from **Bytehawk Studio**, part of the Hawk suite. It does the job of Adobe Acrobat: read, search, comment on, fill in, sign, organize, combine, convert and protect PDFs. It uses Bytehawk's Hawkline look (the same left sidebar as Guardrail EHS, WillowWallet, NoteHawk and PlanHawk).
 
-> **Preview (0.1.0):** this is the shell. Six sample documents open in the viewer and on every screen. Opening your own PDFs, editing, signing and the other tools are marked **coming soon**.
+> **0.2.0:** PaperHawk works with your own PDFs: read, find, select and copy, comment, fill in and sign, edit, organize, combine, create, export, compress, protect, redact, recognize text in scans, read aloud and print. Editing the text already in a PDF and exporting to Office formats are still coming soon.
 
-## What works in the preview
+## What it does
 
-- **Viewer:** a toolbar on top, page thumbnails and bookmarks on the left, comments and document properties on the right, and floating controls for pages and zoom. Page through with the buttons, Page Up/Page Down, Home/End or by typing a page number. Zoom from 25% to 400%, fit width (Ctrl+2), fit page (Ctrl+0) or actual size (Ctrl+1), also with Ctrl+mouse wheel. Show one page or two side by side, rotate the view, and drag the page around with the hand tool (H).
-- **Comments:** highlights and sticky notes on the pages, with authors, dates and replies in the comments panel. Click one on the page or in the panel to jump to it.
-- **Banners** for documents that need something from you: a signature, a form to fill in or a scan to recognize.
-- **Files:** every document with filters (opened this week, starred, shared, waiting for signature, forms, scans). Click one to read it.
-- **All tools:** every planned tool, grouped like Acrobat's tool center. Each one opens its section with the features planned for it.
-- **Home:** documents to continue reading where you left off, things waiting for you, recent comments and tools.
-- Light and dark mode. Pages stay white like paper in both.
+- **Open** PDFs with Open file (Ctrl+O), by dropping them on the window, from Explorer, or from the recent files list. Password-protected PDFs ask for the password.
+- **Read:** thumbnails, bookmarks, zoom from 25% to 400% (fit width Ctrl+2, fit page Ctrl+0, actual size Ctrl+1, Ctrl+mouse wheel), one or two pages, rotate the view, hand tool (H).
+- **Find** (Ctrl+F), with every match highlighted and listed.
+- **Select and copy** text; highlight, underline or strike it through.
+- **Comment:** sticky notes, highlights, drawings and boxes, saved as standard PDF comments.
+- **Fill & Sign:** text, dates, check marks and your saved signature or initials (typed or drawn).
+- **Edit:** text boxes, pictures, watermarks, page numbers, headers and footers, document properties.
+- **Organize pages:** rotate, move, delete, insert, extract and split.
+- **Combine** PDFs and pictures; **create** PDFs from pictures, text, the clipboard or blank pages.
+- **Export** to PNG, JPEG or text; **compress**; **protect** with a password; **redact**; remove hidden information.
+- **Scan & OCR** with the text recognition built into Windows, including Make searchable.
+- **Read aloud** with Windows voices, and **print**.
+- **Undo** everything until you save. Light and dark mode, with pages kept white like paper in both.
+
+Six built-in sample documents show the viewer without opening a file. Any of them can be turned into a PDF copy to try the tools on.
 
 ## Planned
 
-- Open, save and print your own PDFs; make PaperHawk the default PDF app
-- Find in document, select and copy text
-- Add comments, highlights, drawings, text boxes and stamps
-- Fill & Sign, request e-signatures and certificate signatures
-- Edit text and pictures, organize pages, combine files
-- Create PDFs from files and scans; export to Word, Excel, PowerPoint and pictures (and the Hawk suite apps)
-- Protect with passwords, redact, compress
-- Scan & OCR, accessibility check, read aloud
+- Edit the text already in a PDF, with reflow and matching fonts
+- Export to Word, Excel and PowerPoint (and the Hawk suite apps)
+- Fill in interactive form fields, request signatures from others, certificate signatures
+- Compare files, measure, translate, accessibility check
+- Scan from a scanner, attachments and layers panels
 
 ## Run it
 
@@ -38,10 +43,13 @@ A free PDF viewer and editor for Windows from **Bytehawk Studio**, part of the H
 | Path | What |
 |---|---|
 | `src/PaperHawk.Desktop` | WPF (.NET 8) app |
-| `src/PaperHawk.Desktop/Models/SampleDocs.cs` | the sample documents, described as blocks (headings, tables, form fields…) with their comments |
+| `src/PaperHawk.Desktop/Models/SampleDocs.cs` | the built-in sample documents, described as blocks (headings, tables, form fields…) with their comments |
 | `src/PaperHawk.Desktop/Models/ModuleCatalog.cs` | every sidebar section and its planned features |
 | `src/PaperHawk.Desktop/Views/ViewerView.cs` | the PDF viewer |
-| `src/PaperHawk.Desktop/Views/PageRenderer.cs` | draws a sample page as a sheet of paper |
+| `src/PaperHawk.Desktop/Views/PageRenderer.cs` | draws a page: a sample page from its blocks, or a real page as a picture from pdfium |
+| `src/PaperHawk.Desktop/Services/PdfEngine.cs` | pdfium (Docnet.Core): page sizes, drawing and text |
+| `src/PaperHawk.Desktop/Services/PdfOps.cs` | every change to a PDF (PDFsharp): pages, comments, drawing, passwords, compression |
+| `src/PaperHawk.Desktop/Services/PdfSession.cs` | an open PDF: undo, redo, saving |
 | `tools/make_icon.py` | draws the app icon |
 | `tools/make_icon_font.py` | builds the icon font from Fluent UI System Icons (MIT) |
 | `installer/PaperHawk.iss` | Inno Setup installer |
