@@ -78,6 +78,7 @@ jobs:
           }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
+          foreach ($l in $lines | Where-Object { $_ -like 'SKIP*' }) { Write-Host "::notice::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
           if ($p.ExitCode -lt 0 -or $p.ExitCode -gt 1000) {
             Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime' } -MaxEvents 4 -ErrorAction SilentlyContinue |
               ForEach-Object { Write-Host "::error::Crash record: $((($_.Message -split "`n" | Select-Object -First 8) -join ' | ') -replace '%','%25')" }
@@ -110,7 +111,21 @@ jobs:
           $p = Start-Process dist/PaperHawk.exe -ArgumentList '--screenshots', (Join-Path $PWD 'screenshots') -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host "::warning::Screenshot run timed out" }
           elseif ($p.ExitCode -ne 0) { Write-Host "::warning::Screenshot run reported $($p.ExitCode) problem(s)" }
-          Get-ChildItem screenshots -Filter *.error.txt | ForEach-Object { Get-Content $_ }
+          Get-ChildItem screenshots -Filter *.error.txt | ForEach-Object { Write-Host "::warning::$($_.Name): $(((Get-Content $_ -Raw) -split "`n" | Select-Object -First 3) -join ' | ')" }
+
+      # TEMPORARY (development only): share screenshots on a throwaway branch for review. Removed before release.
+      - name: Share screenshots for review
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/v0.2-dev'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item screenshots/* $dir
+          Set-Location $dir
+          git init -q -b ci-screenshots-tmp
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A; git commit -q -m "screenshots"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots-tmp
 
       - uses: actions/upload-artifact@v4
         with:
