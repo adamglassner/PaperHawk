@@ -17,8 +17,8 @@ public sealed class AccessibilityView : UserControl
         root.Children.Add(ToolKit.TargetBar("accessibility", "Accessibility check"));
         var doc = ToolKit.Target;
         if (doc == null) { Content = root; return; }
-        try { Checks = Accessibility.Run(doc.Session.Bytes, doc.Session.File); }
-        catch (Exception ex) { root.Children.Add(Ui.Wrap("Couldn't check this PDF: " + ex.Message, size: 13, brushKey: "Brush.Danger")); Content = root; return; }
+        try { Checks = AccessChecker.Run(doc.Session.Bytes, doc.Session.File); }
+        catch (Exception ex) { root.Children.Add(Ui.Text("Couldn't check this PDF: " + ex.Message, size: 13, brushKey: "Brush.Danger")); Content = root; return; }
 
         int failed = Checks.Count(c => c.State == CheckState.Failed), passed = Checks.Count(c => c.State == CheckState.Passed), manual = Checks.Count(c => c.State == CheckState.Manual);
         var summary = new DockPanel();
@@ -85,15 +85,15 @@ public sealed class AccessibilityView : UserControl
             case "showtitle": return FileActions.Apply(s, b => PdfOps.SetDisplayTitle(b), "Show the title");
             case "language":
             {
-                var choices = HawkDialog.Choices(Accessibility.Languages.Select(l => l.Name), Math.Max(0, Array.FindIndex(Accessibility.Languages, l => l.Tag == lang)));
+                var choices = HawkDialog.Choices(AccessChecker.Languages.Select(l => l.Name), Math.Max(0, Array.FindIndex(AccessChecker.Languages, l => l.Tag == lang)));
                 if (!HawkDialog.Form("Document language", "The language most of the text is in.", choices, "Save", Ic.Translate)) return false;
-                var tag = Accessibility.Languages[choices.SelectedIndex].Tag;
+                var tag = AccessChecker.Languages[choices.SelectedIndex].Tag;
                 return FileActions.Apply(s, b => PdfOps.SetLanguage(b, tag), "Set the language");
             }
             case "tags":
             {
                 var bytes = s.Bytes;
-                var tagged = await Task.Run(() => Accessibility.AutoTag(bytes, lang));
+                var tagged = await Task.Run(() => AccessChecker.AutoTag(bytes, lang));
                 return FileActions.Apply(s, _ => tagged, "Add tags");
             }
             case "text":
@@ -112,7 +112,7 @@ public sealed class AccessibilityView : UserControl
             {
                 var bytes = s.Bytes;
                 int pages = s.File.PageCount;
-                var heads = await Task.Run(() => Accessibility.HeadingsFor(bytes, pages));
+                var heads = await Task.Run(() => AccessChecker.HeadingsFor(bytes, pages));
                 if (heads.Count == 0) { HawkDialog.Info("No headings found", "PaperHawk makes bookmarks from headings (bigger text). This PDF doesn't seem to have any.", Ic.Bookmark); return false; }
                 return FileActions.Apply(s, b => PdfOps.SetBookmarks(b, heads), "Add bookmarks");
             }
@@ -123,13 +123,13 @@ public sealed class AccessibilityView : UserControl
     private static string LanguageGuess()
     {
         var culture = System.Globalization.CultureInfo.CurrentUICulture.Name;
-        return Accessibility.Languages.Any(l => l.Tag == culture) ? culture : "en-US";
+        return AccessChecker.Languages.Any(l => l.Tag == culture) ? culture : "en-US";
     }
 
     /// <summary>Every automatic fix that needs no questions, in one go (title asked only if missing).</summary>
     public static async Task FixAllAsync(PdfSession s, string title)
     {
-        var checks = Accessibility.Run(s.Bytes, s.File).Where(c => c.State == CheckState.Failed).Select(c => c.Id).ToList();
+        var checks = AccessChecker.Run(s.Bytes, s.File).Where(c => c.State == CheckState.Failed).Select(c => c.Id).ToList();
         string lang = LanguageGuess();
         var bytes = s.Bytes;
         int pages = s.File.PageCount;
@@ -144,7 +144,7 @@ public sealed class AccessibilityView : UserControl
         var result = await Task.Run(() =>
         {
             var b = bytes;
-            if (checks.Contains("tags")) b = Accessibility.AutoTag(b, lang);
+            if (checks.Contains("tags")) b = AccessChecker.AutoTag(b, lang);
             if (checks.Contains("language")) b = PdfOps.SetLanguage(b, lang);
             if (needTitle && newTitle.Length > 0) { var info = PdfOps.ReadInfo(b); b = PdfOps.SetInfo(b, newTitle, info.Author, info.Subject, info.Keywords); }
             if (checks.Contains("showtitle") || needTitle) b = PdfOps.SetDisplayTitle(b);
@@ -156,14 +156,14 @@ public sealed class AccessibilityView : UserControl
             }
             if (checks.Contains("bookmarks"))
             {
-                var heads = Accessibility.HeadingsFor(b, pages);
+                var heads = AccessChecker.HeadingsFor(b, pages);
                 if (heads.Count > 0) b = PdfOps.SetBookmarks(b, heads);
             }
             return b;
         });
         FileActions.Apply(s, _ => result, "Fix accessibility");
         if (checks.Contains("text") && Ocr.IsAvailable) await ScanView.MakeSearchable(s, null, everyPage: false);
-        int left = Accessibility.Run(s.Bytes, s.File).Count(c => c.State == CheckState.Failed);
+        int left = AccessChecker.Run(s.Bytes, s.File).Count(c => c.State == CheckState.Failed);
         Toaster.Show(left == 0 ? "Fixed. Save to keep it." : $"Fixed what could be fixed automatically. {left} still need{(left == 1 ? "s" : "")} you.");
     }
 

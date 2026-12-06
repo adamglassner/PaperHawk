@@ -19,7 +19,7 @@ public sealed record AccessInfo(string Title, string Language, bool DisplayTitle
 /// The accessibility check (modeled on Acrobat's): document title, language, tags, alternate text, real text,
 /// form field descriptions, tab order and bookmarks, with fixes for each, including autotagging.
 /// </summary>
-public static class Accessibility
+public static class AccessChecker
 {
     public static readonly (string Tag, string Name)[] Languages =
     [

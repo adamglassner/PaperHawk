@@ -236,9 +236,9 @@ public static partial class SelfTest
         {
             var withPicture = PdfOps.Stamp(demo, [new Overlay { Page = 1, Kind = OverlayKind.Image, Area = new Rect(400, 700, 200, 130), Image = ViewerView.SelfTestPicture() }]);
             using var file = PdfFile.Load(withPicture);
-            var before = Accessibility.Run(withPicture, file);
+            var before = AccessChecker.Run(withPicture, file);
             Expect(before.Any(c => c.Id == "tags" && c.State == CheckState.Failed) && before.Any(c => c.Id == "language" && c.State == CheckState.Failed), "untagged PDF should fail tags and language");
-            var tagged = Accessibility.AutoTag(withPicture, "en-US");
+            var tagged = AccessChecker.AutoTag(withPicture, "en-US");
             Expect(PdfFile.IsTagged(tagged), "not tagged after autotagging");
             var info = PdfOps.ReadAccessInfo(tagged);
             Expect(info.Marked && info.HasStructure && info.Language == "en-US", $"structure: {info}");
@@ -251,12 +251,12 @@ public static partial class SelfTest
             var described = PdfOps.SetFigureAlt(tagged, figures.ToDictionary(f => f.Index, f => "A blue box with a yellow sun"));
             Expect(PdfOps.ReadAccessInfo(described).FiguresWithoutAlt == 0, "alt text not saved");
             var fixedUp = PdfOps.SetTabOrder(PdfOps.SetDisplayTitle(described));
-            var heads = Accessibility.HeadingsFor(fixedUp, 3);
+            var heads = AccessChecker.HeadingsFor(fixedUp, 3);
             Expect(heads.Any(h => h.Title.Contains("Riverside", StringComparison.Ordinal)), "headings: " + string.Join(", ", heads.Select(h => h.Title)));
             var withBookmarks = PdfOps.SetBookmarks(fixedUp, heads);
             Expect(PdfOps.ReadOutline(withBookmarks).Count == heads.Count, "bookmarks");
             using var after = PdfFile.Load(withBookmarks);
-            var checks = Accessibility.Run(withBookmarks, after);
+            var checks = AccessChecker.Run(withBookmarks, after);
             var failed = checks.Where(c => c.State == CheckState.Failed).Select(c => c.Id).ToList();
             Expect(failed.Count == 0, "still failing: " + string.Join(", ", failed));
             Keep("accessible.pdf", withBookmarks);
@@ -494,7 +494,7 @@ public static partial class SelfTest
         {
             if (fresh == null) throw new SkipException("no document");
             await AccessibilityView.FixAllAsync(fresh, "Request test");
-            var left = Accessibility.Run(fresh.Bytes, fresh.File).Where(c => c.State == CheckState.Failed).Select(c => c.Id).ToList();
+            var left = AccessChecker.Run(fresh.Bytes, fresh.File).Where(c => c.State == CheckState.Failed).Select(c => c.Id).ToList();
             Expect(left.All(id => id is "alt" or "text"), "still failing: " + string.Join(", ", left));
             window.SetCurrentDocument(fresh.ToDocument());
             window.GoTo("accessibility", force: true);
