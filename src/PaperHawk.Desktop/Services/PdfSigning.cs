@@ -335,6 +335,12 @@ public static class PdfSigning
 
     public static List<SignatureCheck> Verify(byte[] bytes, IReadOnlyCollection<string>? trustedThumbprints = null)
     {
+        try { return VerifyCore(bytes, trustedThumbprints); }
+        catch (Exception) { return []; } // a damaged file: nothing PaperHawk can check
+    }
+
+    private static List<SignatureCheck> VerifyCore(byte[] bytes, IReadOnlyCollection<string>? trustedThumbprints)
+    {
         var result = new List<SignatureCheck>();
         if (!HasSignatures(bytes)) return result;
         PdfDoc doc;

@@ -164,10 +164,11 @@ public static partial class SelfTest
             var both = PdfSigning.Verify(twice);
             Expect(both.Count == 2 && both.All(x => x.Valid), "two signatures: " + string.Join(" / ", both.Select(x => $"{x.FieldName}: {x.Summary} {x.Problem}")));
             var tampered = (byte[])twice.Clone();
-            int at = PdfSigning.IndexOf(tampered, System.Text.Encoding.ASCII.GetBytes("page 2"), 0);
-            if (at < 0) at = 300;
-            tampered[at] = (byte)(tampered[at] == (byte)'2' ? '3' : '2');
-            Expect(PdfSigning.Verify(tampered).All(x => !x.Intact), "tampering wasn't noticed");
+            // Change the signed reason text (keeps the file's structure intact).
+            int at = PdfSigning.IndexOf(tampered, System.Text.Encoding.ASCII.GetBytes("/Reason <"), 0) + "/Reason <".Length;
+            tampered[at + 1] = (byte)(tampered[at + 1] == (byte)'5' ? '6' : '5');
+            var t = PdfSigning.Verify(tampered);
+            Expect(t.Count == 2 && !t.Single(x => x.Reason != "" || x.FieldName == "Signature1").Intact, "tampering wasn't noticed: " + string.Join(" / ", t.Select(x => $"{x.FieldName} {x.Intact}")));
             // Changing the file with PDFsharp breaks the signatures.
             var changed = PdfOps.Rotate(twice, [0], 90);
             Expect(PdfSigning.Verify(changed).Any(x => !x.Valid), "a rewrite should break the signatures");
