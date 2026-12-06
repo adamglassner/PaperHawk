@@ -38,6 +38,31 @@ public sealed class AppSettings
     public SignatureData? Initials { get; set; }
     public double FillTextSize { get; set; } = 11;
 
+    /// <summary>Your email address (for signature requests).</summary>
+    public string Email { get; set; } = "";
+
+    /// <summary>Certificate signatures: the digital ID to sign with, and identities you trust (thumbprints).</summary>
+    public string? DigitalId { get; set; }
+    public List<string> TrustedCertificates { get; set; } = [];
+    public string SignReason { get; set; } = "I approve this document";
+    public string SignLocation { get; set; } = "";
+
+    /// <summary>Signature requests you've sent.</summary>
+    public List<SignRequest> SignRequests { get; set; } = [];
+
+    /// <summary>Translate: the service, its address (LibreTranslate) and key, and the last languages used.</summary>
+    public string TranslateProvider { get; set; } = "MyMemory";
+    public string TranslateUrl { get; set; } = "https://libretranslate.com";
+    public string TranslateKey { get; set; } = "";
+    public string TranslateRegion { get; set; } = "";
+    public string TranslateTo { get; set; } = "es";
+
+    /// <summary>Scan: scanner, source, color and resolution last used.</summary>
+    public string? ScannerId { get; set; }
+    public string ScanSource { get; set; } = "Auto";
+    public string ScanColor { get; set; } = "Color";
+    public int ScanDpi { get; set; } = 200;
+
     /// <summary>PDFs opened recently, newest first.</summary>
     public List<RecentFile> RecentFiles { get; set; } = [];
 

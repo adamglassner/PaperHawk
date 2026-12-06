@@ -12,9 +12,7 @@ public static class CompressDialog
 
     public static void Show(PdfDocument doc)
     {
-        var session = doc.Session ?? FileActions.EnsureEditable(doc, "Compress PDF");
-        if (session == null) return;
-        if (doc.Session == null) MainWindow.Instance?.OpenDocument(session.ToDocument());
+        var session = doc.Session;
         var body = new StackPanel { Width = 420 };
         var level = HawkDialog.Choices(Levels, 0);
         level.Orientation = Orientation.Vertical;

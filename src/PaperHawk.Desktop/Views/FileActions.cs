@@ -68,6 +68,7 @@ public static class FileActions
             var session = PdfSession.Open(path, error => HawkDialog.Password("This PDF is protected", $"Enter the password to open {name}.", error));
             if (session == null) return null;
             if (show) window?.AddSession(session, show: true);
+            NoticeReturnedRequest(session);
             return session;
         }
         catch (FileNotFoundException)
@@ -81,6 +82,18 @@ public static class FileActions
             HawkDialog.Error("Couldn't open this PDF", $"{Path.GetFileName(path)}: {ex.Message}");
         }
         return null;
+    }
+
+    /// <summary>When a signed copy of one of your signature requests comes back: updates who has signed and says so.</summary>
+    private static void NoticeReturnedRequest(PdfSession session)
+    {
+        try
+        {
+            var (request, changed) = SignRequests.Update(session.Bytes, session.FilePath);
+            if (request == null || !changed) return;
+            Toaster.Show(request.Completed ? $"Everyone has signed “{request.Title}”." : $"{request.Signers.Last(s => s.Signed).Name} signed. {request.Next?.Name} is next; send it from Request e-signatures.");
+        }
+        catch { /* tracking is a nicety */ }
     }
 
     /// <summary>Saves (asking where for a new PDF). Returns false when cancelled or failed.</summary>
@@ -135,33 +148,13 @@ public static class FileActions
         catch (Exception ex) { HawkDialog.Error("Couldn't save", ex.Message); return null; }
     }
 
-    /// <summary>
-    /// Tools need a real PDF. For a sample document this offers to make a PDF copy of it (pictures of its pages) and
-    /// opens that. Returns the session to work on, or null.
-    /// </summary>
-    public static PdfSession? EnsureEditable(PdfDocument doc, string toolName)
-    {
-        if (doc.Session != null) return doc.Session;
-        bool ok = HawkDialog.Confirm($"Make a PDF copy to use {toolName}?",
-            $"\"{doc.Title}\" is a built-in sample, not a PDF file. PaperHawk can turn it into a real PDF (its pages become pictures) so you can try {toolName} on it. Or open one of your own PDFs.",
-            "Make a PDF copy", "Cancel", Ic.CreatePdf);
-        if (!ok) return null;
-        try
-        {
-            var session = PdfSession.FromBytes(Printing.SampleToPdf(doc), Path.GetFileNameWithoutExtension(doc.FileName) + " (copy)");
-            MainWindow.Instance?.AddSession(session, show: false);
-            return session;
-        }
-        catch (Exception ex)
-        {
-            HawkDialog.Error("Couldn't make the copy", ex.Message);
-            return null;
-        }
-    }
-
     /// <summary>Runs a change on a session and reports failures in a dialog. Returns true when it worked.</summary>
     public static bool Apply(PdfSession session, Func<byte[], byte[]> change, string what)
     {
+        // Any change but signing rewrites the file, which breaks certificate signatures: say so first.
+        if (!what.StartsWith("Sign", StringComparison.Ordinal) && !SelfTest.IsRunning && PdfSigning.HasSignatures(session.Bytes)
+            && !HawkDialog.Confirm("This will break the signatures", "This PDF is signed with a certificate. Changing it now makes its signatures invalid (they'll show as broken). Keep a copy of the signed PDF if you need it.", "Change it anyway", "Cancel", Ic.Certificate, danger: true))
+            return false;
         try
         {
             session.Apply(change, what);

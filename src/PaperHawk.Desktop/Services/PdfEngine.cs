@@ -17,7 +17,7 @@ public sealed class PdfPasswordException(string message) : Exception(message);
 /// with the Docnet.Core package). pdfium isn't thread-safe, so every call takes one lock; drawing can still run on a
 /// background thread so the window stays responsive.
 /// </summary>
-public sealed class PdfFile : IDisposable
+public sealed partial class PdfFile : IDisposable
 {
     /// <summary>Page units per PDF point: a page 612 points wide is 816 units wide at 100%.</summary>
     public const double UnitsPerPoint = 96.0 / 72.0;
@@ -326,7 +326,7 @@ public sealed class PdfFile : IDisposable
     }
 
     /// <summary>pdfium's C API (fpdfview.h, fpdf_text.h, fpdf_save.h).</summary>
-    private static class Native
+    private static partial class Native
     {
         private const string Dll = "pdfium";
         public const int FPDF_ANNOT = 0x01;

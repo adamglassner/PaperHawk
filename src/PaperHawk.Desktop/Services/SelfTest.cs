@@ -8,11 +8,11 @@ using PaperHawk.Views;
 namespace PaperHawk.Services;
 
 /// <summary>
-/// <c>PaperHawk.exe --self-test &lt;file&gt;</c>: opens every page in light and dark mode and every sample document, then
-/// makes a real PDF and runs every PDF operation, viewer tool and tool page on it. Writes PASS/FAIL/SKIP lines to the
+/// <c>PaperHawk.exe --self-test &lt;file&gt;</c>: opens every page in light and dark mode with and without a PDF open, then
+/// makes real PDFs and runs every PDF operation, viewer tool and tool page on them. Writes PASS/FAIL/SKIP lines to the
 /// file and exits with the number of failures. Used by CI.
 /// </summary>
-public static class SelfTest
+public static partial class SelfTest
 {
     public static string? OutputFile { get; set; }
     public static bool IsRunning => OutputFile != null;
@@ -77,10 +77,12 @@ public static class SelfTest
         Write($"PaperHawk {App.VersionText} self-test, {DateTime.Now:yyyy-MM-dd h:mm tt}");
         try
         {
-            await SampleTests(window);
+            await PageTests(window);
             App.ApplyTheme(AppTheme.Light);
             await PdfEngineTests();
+            await NewFeatureEngineTests();
             await RealDocumentTests(window);
+            await NewFeatureViewerTests(window);
         }
         catch (Exception ex) { Fail("self-test crashed", ex); }
         Write(_failures == 0 ? "ALL PASSED" : $"{_failures} FAILED");
@@ -88,156 +90,75 @@ public static class SelfTest
         return _failures;
     }
 
-    // ===== Samples and pages (both themes) =====
+    // ===== Pages and the demo PDF (both themes) =====
 
-    private static async Task SampleTests(MainWindow window)
+    private static async Task PageTests(MainWindow window)
     {
-        await Check("sample documents are well formed", () =>
-        {
-            foreach (var d in SampleDocs.All)
-            {
-                Expect(d.Pages.Length > 0, $"{d.FileName} has no pages");
-                for (int i = 0; i < d.Pages.Length; i++)
-                {
-                    Expect(d.Pages[i].Number == i + 1, $"{d.FileName} page {i + 1} is numbered {d.Pages[i].Number}");
-                    Expect(d.Pages[i].Document == d, $"{d.FileName} page {i + 1} isn't linked to its document");
-                    foreach (var a in d.Pages[i].Annotations)
-                        Expect(a.Block >= 0 && a.Block < d.Pages[i].Blocks.Length && a.Page == d.Pages[i], $"{d.FileName} page {i + 1}: comment from {a.Author} points at a missing block");
-                }
-                foreach (var o in d.Outline) Expect(o.Page >= 1 && o.Page <= d.Pages.Length, $"{d.FileName}: bookmark {o.Title} points at page {o.Page}");
-                Expect(d.LastPage >= 1 && d.LastPage <= d.Pages.Length, $"{d.FileName}: last page {d.LastPage} is out of range");
-            }
-        });
-
         foreach (var mode in new[] { AppTheme.Light, AppTheme.Dark })
         {
             App.ApplyTheme(mode);
+            // Every page with no PDF open, then with the demo PDF open.
             foreach (var module in ModuleCatalog.All)
-            {
-                await Check($"{mode}: {module.Title}", async () =>
+                await Check($"{mode}: {module.Title} (no PDF open)", async () =>
                 {
                     window.GoTo(module.Key, force: true);
                     await Idle();
                     Expect(window.CurrentPage != null, "no page shown");
                 });
-            }
 
-            foreach (var doc in SampleDocs.All)
+            PdfSession? demo = null;
+            await Check($"{mode}: open the demo PDF", async () =>
             {
-                await Check($"{mode}: read {doc.FileName}", async () =>
-                {
-                    var view = await Viewer(window, doc, 1);
-                    Expect(view.ThumbnailCount == doc.Pages.Length, $"{view.ThumbnailCount} thumbnails for {doc.Pages.Length} pages");
-                    for (int p = 1; p <= doc.Pages.Length; p++)
-                    {
-                        view.GoToPage(p);
-                        await Idle();
-                        Expect(view.CurrentPage == p, $"went to page {p} but the viewer says {view.CurrentPage}");
-                    }
-                    view.GoToPage(1);
-                    for (int p = 2; p <= doc.Pages.Length; p++) { view.NextPage(); Expect(view.CurrentPage == p, $"Next page from {p - 1} landed on {view.CurrentPage}"); }
-                    view.NextPage();
-                    Expect(view.CurrentPage == doc.Pages.Length, "Next page went past the end");
-                    view.GoToPage(99);
-                    Expect(view.CurrentPage == doc.Pages.Length, "page 99 wasn't clamped to the last page");
-                    view.GoToPage(-3);
-                    Expect(view.CurrentPage == 1, "page -3 wasn't clamped to page 1");
-                });
-
-                await Check($"{mode}: zoom, layout and rotation on {doc.FileName}", async () =>
-                {
-                    var view = await Viewer(window, doc);
-                    Expect(view.ZoomMode == ZoomMode.FitWidth, "doesn't open at fit width");
-                    foreach (var z in ViewerView.ZoomSteps)
-                    {
-                        view.SetZoom(z);
-                        Expect(Math.Abs(view.Zoom - z) < 0.001 && view.ZoomMode == ZoomMode.Custom, $"zoom {z * 100}% not applied");
-                    }
-                    view.SetZoom(1);
-                    view.ZoomIn();
-                    Expect(Math.Abs(view.Zoom - 1.25) < 0.001, $"zoom in from 100% gave {view.Zoom * 100:0}%");
-                    view.ZoomOut();
-                    view.ZoomOut();
-                    Expect(Math.Abs(view.Zoom - 0.75) < 0.001, $"zoom out twice from 125% gave {view.Zoom * 100:0}%");
-                    view.SetZoomMode(ZoomMode.FitPage);
-                    await Idle();
-                    double fitPage = view.Zoom;
-                    view.SetZoomMode(ZoomMode.FitWidth);
-                    await Idle();
-                    Expect(view.Zoom >= fitPage - 0.001, "fit width is smaller than fit page");
-                    view.SetLayout(PageLayout.TwoPage);
-                    await Idle();
-                    if (doc.Pages.Length > 2)
-                    {
-                        view.GoToPage(1);
-                        view.NextPage();
-                        Expect(view.CurrentPage == 3, $"two-page Next went to {view.CurrentPage}");
-                        view.PreviousPage();
-                        Expect(view.CurrentPage == 1, $"two-page Previous went to {view.CurrentPage}");
-                    }
-                    view.SetLayout(PageLayout.Single);
-                    for (int i = 0; i < 4; i++) { view.Rotate(90); await Idle(); }
-                    Expect(view.Rotation == 0, $"four quarter turns left the view at {view.Rotation}°");
-                    view.Rotate(-90);
-                    Expect(view.Rotation == 270, $"rotating left gave {view.Rotation}°");
-                    view.Rotate(90);
-                    view.SetTool(ViewerTool.Hand);
-                    view.SetTool(ViewerTool.Select);
-                });
-
-                await Check($"{mode}: panels, comments and find on {doc.FileName}", async () =>
-                {
-                    var view = await Viewer(window, doc);
-                    foreach (var left in Enum.GetValues<LeftPanel>()) { view.ShowLeftPanel(left); await Idle(); Expect(view.LeftPanel == left, $"left panel {left} not shown"); }
-                    view.ShowLeftPanel(LeftPanel.Thumbnails);
-                    foreach (var right in Enum.GetValues<RightPanel>()) { view.ShowRightPanel(right); await Idle(); Expect(view.RightPanel == right, $"right panel {right} not shown"); }
-                    view.ShowRightPanel(RightPanel.Comments);
-                    Expect(view.CommentCardCount == doc.CommentCount, $"{view.CommentCardCount} comment cards for {doc.CommentCount} comments");
-                    foreach (var a in doc.Annotations)
-                    {
-                        view.SelectAnnotation(a);
-                        await Idle();
-                        Expect(view.SelectedAnnotation == a && view.CurrentPage == a.Page.Number, $"selecting {a.Author}'s comment didn't go to page {a.Page.Number}");
-                    }
-                    view.SelectAnnotation(null);
-                    view.ToggleRightPanel(RightPanel.Comments);
-                    Expect(view.RightPanel == RightPanel.None, "comments panel didn't close");
-                    // Find a word from the document's own text.
-                    var word = doc.Pages.SelectMany(p => p.Blocks).Select(b => b.PlainText).FirstOrDefault(t => t.Length > 8)?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => w.Length > 4) ?? "the";
-                    await view.FindAsync(word);
-                    await Idle();
-                    Expect(view.SearchHits.Count > 0, $"Find \"{word}\" found nothing");
-                    view.FindNext();
-                    view.FindPrevious();
-                    Expect(Printing.PagePicture(doc, 0, 0.5).PixelWidth > 100, "page picture too small");
-                });
-            }
-
-            await Check($"{mode}: open a comment from Home", async () =>
-            {
-                var a = SampleDocs.AnnualReport.Pages[2].Annotations[0];
-                window.OpenComment(a);
+                demo = PdfSession.FromBytes(DemoPdf.Make(), "Demo");
+                window.AddSession(demo, show: true);
                 await Idle();
                 var view = window.CurrentPage as ViewerView ?? throw new InvalidOperationException("viewer not shown");
-                Expect(view.SelectedAnnotation == a && view.RightPanel == RightPanel.Comments && view.CurrentPage == 3, "comment not selected on page 3");
+                Expect(view.PageCount == 3 && view.ThumbnailCount == 3, $"{view.PageCount} pages, {view.ThumbnailCount} thumbnails");
+                await view.WaitForPagesAsync();
+                for (int p = 1; p <= 3; p++) { view.GoToPage(p); await Idle(); Expect(view.CurrentPage == p, $"went to page {p} but the viewer says {view.CurrentPage}"); }
+                view.GoToPage(99);
+                Expect(view.CurrentPage == 3, "page 99 wasn't clamped");
+                foreach (var z in ViewerView.ZoomSteps) { view.SetZoom(z); Expect(Math.Abs(view.Zoom - z) < 0.001, $"zoom {z}"); }
+                view.SetZoomMode(ZoomMode.FitWidth);
+                view.SetLayout(PageLayout.TwoPage);
+                view.GoToPage(1); view.NextPage();
+                Expect(view.CurrentPage == 3, $"two-page Next went to {view.CurrentPage}");
+                view.SetLayout(PageLayout.Single);
+                for (int i = 0; i < 4; i++) { view.Rotate(90); await Idle(); }
+                Expect(view.Rotation == 0, "four quarter turns");
+                foreach (var left in Enum.GetValues<LeftPanel>()) { view.ShowLeftPanel(left); await Idle(); Expect(view.LeftPanel == left, $"left panel {left}"); }
+                foreach (var right in Enum.GetValues<RightPanel>()) { view.ShowRightPanel(right); await Idle(); Expect(view.RightPanel == right, $"right panel {right}"); }
+                await view.FindAsync("garden");
+                Expect(view.SearchHits.Count > 2, $"Find \"garden\" found {view.SearchHits.Count}");
+                foreach (var tool in Enum.GetValues<ViewerTool>()) { view.SetTool(tool); await Idle(); }
+                view.SetTool(ViewerTool.Select);
             });
-
-            await Check($"{mode}: Files filters", async () =>
+            if (demo != null)
             {
-                window.GoTo("files", force: true);
-                await Idle();
-                var view = window.CurrentPage as FilesView ?? throw new InvalidOperationException("Files page not shown");
-                foreach (var f in Enum.GetValues<FileFilter>())
+                foreach (var module in ModuleCatalog.All)
+                    await Check($"{mode}: {module.Title} (demo PDF open)", async () =>
+                    {
+                        window.SetCurrentDocument(demo.ToDocument());
+                        window.GoTo(module.Key, force: true);
+                        await Idle();
+                        Expect(window.CurrentPage != null, "no page shown");
+                    });
+                await Check($"{mode}: Files filters", async () =>
                 {
-                    view.SetFilter(f);
-                    int expected = SampleDocs.All.Count(d => FilesView.Matches(d, f));
-                    Expect(view.RowCount == expected, $"filter {FilesView.Label(f)}: {view.RowCount} rows, expected {expected}");
-                }
-                view.SetFilter(FileFilter.All);
-                Expect(view.RowCount == SampleDocs.All.Length, "All files doesn't list every document");
-            });
-
-            await Check($"{mode}: toast", async () => { Toaster.Soon("Self-test"); await Idle(); });
+                    window.GoTo("files", force: true);
+                    await Idle();
+                    var view = window.CurrentPage as FilesView ?? throw new InvalidOperationException("Files page not shown");
+                    foreach (var f in Enum.GetValues<FileFilter>())
+                    {
+                        view.SetFilter(f);
+                        int expected = FilesView.Entries().Count(e => FilesView.Matches(e, f));
+                        Expect(view.RowCount == expected, $"filter {FilesView.Label(f)}: {view.RowCount} rows, expected {expected}");
+                    }
+                });
+                window.CloseDocument(demo.ToDocument());
+                await Idle();
+            }
+            await Check($"{mode}: toast", async () => { Toaster.Show("Self-test"); await Idle(); });
         }
     }
 
@@ -407,9 +328,8 @@ public static class SelfTest
             using (var f = PdfFile.Load(text)) FindText(f, 0, "Line 1 of");
             Expect(PdfOps.PageCount(PdfOps.Blank(4, 595, 842)) == 4, "blank");
             Expect(PdfOps.PageCount(PdfOps.FromPictures([(ViewerView.SelfTestPicture(), 300.0, 200.0)])) == 1, "from pictures with sizes");
-            var sample = Printing.SampleToPdf(SampleDocs.Invoice);
-            using var s = PdfFile.Load(sample);
-            Expect(s.PageCount == 1 && Math.Abs(s.PageSizes[0].Width - 816) < 2, "sample PDF copy has the wrong size");
+            using var demo = PdfFile.Load(DemoPdf.Make());
+            Expect(demo.PageCount == 3 && Math.Abs(demo.PageSizes[0].Width - 816) < 2, "demo PDF has the wrong size");
         });
 
         await Check("PDF: watermark, page numbers, header and footer", () =>
@@ -438,7 +358,7 @@ public static class SelfTest
             session.Redo();
             Expect(session.File.PageSizes[0].Width > session.File.PageSizes[0].Height, "redo didn't reapply");
             var doc = session.ToDocument();
-            Expect(doc.IsReal && doc.Pages.Length == 3 && doc.Pages[0].Width > doc.Pages[0].Height, "document built from the session is wrong");
+            Expect(doc.Pages.Length == 3 && doc.Pages[0].Width > doc.Pages[0].Height, "document built from the session is wrong");
             ProtectView.SetPassword(session, "s3cret!", new PdfPermissions());
             var path = Path.Combine(_temp, "saved.pdf");
             session.Save(path);
@@ -481,7 +401,7 @@ public static class SelfTest
             window.AddSession(session, show: true);
             await Idle();
             view = window.CurrentPage as ViewerView ?? throw new InvalidOperationException("viewer not shown");
-            Expect(view.Document.IsReal && view.PageCount == 3 && view.ThumbnailCount == 3, "real document not shown with 3 pages");
+            Expect(view.PageCount == 3 && view.ThumbnailCount == 3, "real document not shown with 3 pages");
             await view.WaitForPagesAsync();
             for (int p = 1; p <= 3; p++) { view.GoToPage(p); await Idle(); Expect(view.CurrentPage == p, $"page {p}"); }
             view.SetZoom(2);
@@ -619,12 +539,12 @@ public static class SelfTest
             window.GoTo("export", force: true);
             await Idle();
             var doc = s.ToDocument();
-            var pics = await ExportView.Export(doc, 0, 72, [0, 1], _temp);
+            var pics = await ExportView.Export(doc, ExportView.Format.Png, 72, [0, 1], _temp);
             Expect(pics.Count == 2 && pics.All(File.Exists) && new FileInfo(pics[0]).Length > 1000, "PNG export");
-            var jpgs = await ExportView.Export(SampleDocs.Lease, 1, 72, [0], _temp);
-            Expect(jpgs.Count == 1 && File.Exists(jpgs[0]), "JPEG export of a sample");
+            var jpgs = await ExportView.Export(doc, ExportView.Format.Jpeg, 72, [0], _temp);
+            Expect(jpgs.Count == 1 && File.Exists(jpgs[0]), "JPEG export");
             var txt = Path.Combine(_temp, "export.txt");
-            await ExportView.Export(doc, 2, 72, [0, 1, 2], txt);
+            await ExportView.Export(doc, ExportView.Format.Text, 72, [0, 1, 2], txt);
             Expect(File.ReadAllText(txt).Contains("Second line", StringComparison.Ordinal), "text export");
         });
 

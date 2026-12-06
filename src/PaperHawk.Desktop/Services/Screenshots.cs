@@ -37,51 +37,54 @@ public static class Screenshots
                 await Capture(window, $"{n++:00}-{module.Key}-{mode.ToLowerInvariant()}");
             }
             string m = mode.ToLowerInvariant();
-            window.OpenComment(SampleDocs.AnnualReport.Pages[2].Annotations[0]);
-            await Capture(window, $"{n++:00}-viewer-report-comments-{m}");
-            window.OpenDocument(SampleDocs.Lease, 4);
-            await Capture(window, $"{n++:00}-viewer-lease-sign-{m}");
-            window.OpenDocument(SampleDocs.VolunteerForm, 1, RightPanel.Properties);
-            await Capture(window, $"{n++:00}-viewer-form-properties-{m}");
-            window.OpenDocument(SampleDocs.QuickStart, 1);
-            if (window.CurrentPage is ViewerView v)
-            {
-                await SelfTest.Idle();
-                v.ShowLeftPanel(LeftPanel.Bookmarks);
-                v.SetLayout(PageLayout.TwoPage);
-            }
-            await Capture(window, $"{n++:00}-viewer-guide-two-page-{m}");
-            window.OpenDocument(SampleDocs.Receipt);
-            await Capture(window, $"{n++:00}-viewer-scan-{m}");
-
-            // A real PDF (a PDF copy of a sample) with a highlight, in the viewer and on the tool pages.
             try
             {
-                var session = PdfSession.FromBytes(Printing.SampleToPdf(SampleDocs.QuickStart), "Guardrail EHS Quick Start");
-                session.Apply(b => PdfOps.AddAnnotations(b, [new NewAnnotation { Page = 0, Kind = MarkupKind.Highlight, Rects = [new Rect(120, 380, 560, 40)], Author = "Bytehawk Studio", Text = "Start here" },
-                    new NewAnnotation { Page = 0, Kind = MarkupKind.Note, Rects = [new Rect(720, 200, 26, 26)], Author = "Bytehawk Studio", Text = "Updated screenshot coming" }]), "Comments");
+                double u = PdfFile.UnitsPerPoint;
+                var bytes = DemoPdf.Make();
+                using (var probe = PdfFile.Load(bytes))
+                    bytes = PdfOps.AddFields(bytes, FormDetect.Detect(bytes, probe, []));
+                bytes = PdfOps.AddAnnotations(bytes, [new NewAnnotation { Page = 0, Kind = MarkupKind.Highlight, Rects = [new Rect(96, 252 * u, 520, 18 * u)], Author = "Bytehawk Studio", Text = "Love this idea" },
+                    new NewAnnotation { Page = 0, Kind = MarkupKind.Note, Rects = [new Rect(700, 330, 26, 26)], Author = "Bytehawk Studio", Text = "Can we add a compost area?" }]);
+                bytes = PdfOps.AddMeasurements(bytes, [new Measurement { Page = 0, Kind = MeasureKind.Distance, Points = [new Point(120, 970), new Point(640, 970)], Label = "5.42 in" }]);
+                var session = PdfSession.FromBytes(bytes, DemoPdf.Title);
                 window.AddSession(session, show: true);
                 if (window.CurrentPage is ViewerView real)
                 {
                     real.ShowRightPanel(RightPanel.Comments);
                     await real.WaitForPagesAsync();
                 }
-                await Capture(window, $"{n++:00}-viewer-real-pdf-{m}");
-                foreach (var key in new[] { "organize", "edit", "fillsign", "protect", "export", "scan" })
+                await Capture(window, $"{n++:00}-viewer-comments-{m}");
+                window.OpenDocument(session.ToDocument(), 3);
+                if (window.CurrentPage is ViewerView form) { await form.WaitForPagesAsync(); form.FillFields(new Dictionary<string, string> { ["Name"] = "Ada Lovelace" }); }
+                await Task.Delay(300);
+                if (window.CurrentPage is ViewerView form2) await form2.WaitForPagesAsync();
+                await Capture(window, $"{n++:00}-viewer-form-{m}");
+                if (window.CurrentPage is ViewerView edit)
+                {
+                    edit.GoToPage(1);
+                    edit.SetTool(ViewerTool.EditText);
+                    await edit.WaitForPagesAsync();
+                }
+                await Capture(window, $"{n++:00}-viewer-edit-text-{m}");
+                if (window.CurrentPage is ViewerView measure) { measure.StartMeasuring(MeasureKind.Area); await measure.WaitForPagesAsync(); }
+                await Capture(window, $"{n++:00}-viewer-measure-{m}");
+                if (window.CurrentPage is ViewerView tags) { tags.SetTool(ViewerTool.Select); tags.ShowLeftPanel(LeftPanel.Tags); tags.ShowRightPanel(RightPanel.Signatures); }
+                await Capture(window, $"{n++:00}-viewer-panels-{m}");
+                foreach (var key in new[] { "organize", "edit", "fillsign", "forms", "request", "certificates", "compare", "accessibility", "translate", "protect", "export", "scan", "files", "home" })
                 {
                     window.SetCurrentDocument(session.ToDocument());
                     window.GoTo(key, force: true);
                     await Task.Delay(400);
-                    await Capture(window, $"{n++:00}-{key}-real-pdf-{m}");
+                    await Capture(window, $"{n++:00}-{key}-pdf-{m}");
                 }
-                window.SetCurrentDocument(SampleDocs.All[0]);
                 window.Sessions.Remove(session);
+                window.SetCurrentDocument(null);
                 session.Dispose();
             }
             catch (Exception ex)
             {
                 _failures++;
-                File.WriteAllText(Path.Combine(OutputFolder!, $"real-pdf-{m}.error.txt"), ex.ToString());
+                File.WriteAllText(Path.Combine(OutputFolder!, $"pdf-{m}.error.txt"), ex.ToString());
             }
         }
         return _failures;

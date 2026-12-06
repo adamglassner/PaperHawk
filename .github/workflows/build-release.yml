@@ -63,8 +63,10 @@ jobs:
             exit 1
           }
 
-      - name: Self-test (every page, sample document and page, both themes)
+      - name: Self-test (every page and tool, both themes)
         shell: pwsh
+        env:
+          PAPERHAWK_TEST_OUT: ${{ runner.temp }}/testout
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $p = Start-Process dist/PaperHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
@@ -112,6 +114,24 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host "::warning::Screenshot run timed out" }
           elseif ($p.ExitCode -ne 0) { Write-Host "::warning::Screenshot run reported $($p.ExitCode) problem(s)" }
           Get-ChildItem screenshots -Filter *.error.txt | ForEach-Object { Write-Host "::warning::$($_.Name): $(((Get-Content $_ -Raw) -split "`n" | Select-Object -First 3) -join ' | ')" }
+
+      # Manual runs from a work branch: share what the tests made (signed PDFs, Office files) and the screenshots
+      # on a throwaway branch for review.
+      - name: Share test files for review
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'review'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          if (Test-Path "$env:RUNNER_TEMP/testout") { Copy-Item "$env:RUNNER_TEMP/testout" (Join-Path $out 'testout') -Recurse }
+          if (Test-Path screenshots) { Copy-Item screenshots (Join-Path $out 'screenshots') -Recurse }
+          Set-Location $out
+          git init -q
+          git config user.name 'CI'
+          git config user.email 'ci@example.com'
+          git add -A
+          git commit -q -m "Review files from ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ci-screenshots-tmp
 
       - uses: actions/upload-artifact@v4
         with:

@@ -55,7 +55,8 @@ public static class ToolKit
         return wrap;
     }
 
-    public static PdfDocument Target => MainWindow.Instance?.CurrentDocument ?? SampleDocs.All[0];
+    /// <summary>The document the tool pages work on (the one open in the viewer), or null when no PDF is open.</summary>
+    public static PdfDocument? Target => MainWindow.Instance?.CurrentDocument;
 
     /// <summary>The document the tool works on, with a way to pick another (open documents, Open a PDF…).</summary>
     public static FrameworkElement TargetBar(string pageKey, string toolName)
@@ -66,24 +67,44 @@ public static class ToolKit
         border.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
         var dock = new DockPanel();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (!doc.IsReal)
-            buttons.Children.Add(Ui.LabeledButton("Make a PDF copy", Ic.CreatePdf, () =>
-            {
-                if (FileActions.EnsureEditable(doc, toolName) is { } s) { MainWindow.Instance?.SetCurrentDocument(s.ToDocument()); MainWindow.Instance?.GoTo(pageKey, force: true); }
-            }).Also(b => b.Margin = new Thickness(0, 0, 8, 0)));
         Button? change = null;
-        change = Ui.LabeledButton("Choose another…", Ic.ChevronDown, () => ShowPicker(change!, pageKey));
+        if (doc == null)
+            change = Ui.LabeledButton("Open a PDF…", Ic.Files, () => OpenFor(pageKey), "PrimaryButton");
+        else
+            change = Ui.LabeledButton("Choose another…", Ic.ChevronDown, () => ShowPicker(change!, pageKey));
         buttons.Children.Add(change);
         DockPanel.SetDock(buttons, Dock.Right);
         dock.Children.Add(buttons);
-        dock.Children.Add(Ui.Icon(doc.IsScan ? Ic.Scan : Ic.Pdf, 22, null, true).Also(i => { i.Foreground = Ui.Hex(doc.Color); i.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); }));
+        dock.Children.Add(Ui.Icon(doc?.IsScan == true ? Ic.Scan : Ic.Pdf, 22, doc == null ? "Brush.TextMuted" : null, true).Also(i => { if (doc != null) i.Foreground = Ui.Hex(doc.Color); i.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); }));
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        texts.Children.Add(Ui.Text("Working on", muted: true, size: 11.5));
-        texts.Children.Add(Ui.Text(doc.Title + (doc.Session?.IsDirty == true ? "  •" : ""), size: 14.5, weight: FontWeights.SemiBold).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
-        texts.Children.Add(Ui.Text(doc.IsReal ? $"{doc.FileName} · {doc.PageCountText} · {doc.SizeText}" : $"Built-in sample · {doc.PageCountText}. Make a PDF copy to change it, or open your own PDF.", muted: true, size: 12).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+        if (doc == null)
+        {
+            texts.Children.Add(Ui.Text("No PDF open", size: 14.5, weight: FontWeights.SemiBold));
+            texts.Children.Add(Ui.Text($"Open a PDF to use {toolName}. You can also drop one anywhere in this window.", muted: true, size: 12).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+        }
+        else
+        {
+            texts.Children.Add(Ui.Text("Working on", muted: true, size: 11.5));
+            texts.Children.Add(Ui.Text(doc.Title + (doc.Session.IsDirty ? "  •" : ""), size: 14.5, weight: FontWeights.SemiBold).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+            texts.Children.Add(Ui.Text($"{doc.FileName} · {doc.PageCountText} · {doc.SizeText}", muted: true, size: 12).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+        }
         dock.Children.Add(texts);
         border.Child = dock;
         return border;
+    }
+
+    /// <summary>Asks for a PDF, opens it without leaving the tool page, and shows the page again for it.</summary>
+    public static PdfSession? OpenFor(string pageKey)
+    {
+        var w = MainWindow.Instance;
+        if (w == null) return null;
+        var file = FileActions.PickFiles(FileActions.PdfFilter, false, "Open a PDF").FirstOrDefault();
+        if (file == null) return null;
+        if (FileActions.OpenPath(file, show: false) is not { } session) return null;
+        w.AddSession(session, show: false);
+        w.SetCurrentDocument(session.ToDocument());
+        w.GoTo(pageKey, force: true);
+        return session;
     }
 
     private static void ShowPicker(FrameworkElement anchor, string pageKey)
@@ -103,35 +124,16 @@ public static class ToolKit
             Add((s.IsDirty ? "• " : "") + s.FileName, () => { w.SetCurrentDocument(target.ToDocument()); w.GoTo(pageKey, force: true); });
         }
         if (w.Sessions.Count > 0) menu.Items.Add(new Separator());
-        Add("Open a PDF…", () =>
-        {
-            var file = FileActions.PickFiles(FileActions.PdfFilter, false, "Open a PDF").FirstOrDefault();
-            if (file == null) return;
-            if (FileActions.OpenPath(file, show: false) is { } session)
-            {
-                w.AddSession(session, show: false);
-                w.SetCurrentDocument(session.ToDocument());
-                w.GoTo(pageKey, force: true);
-            }
-        });
-        menu.Items.Add(new Separator());
-        foreach (var d in SampleDocs.Recent)
-        {
-            var target = d;
-            Add(d.Title + "  (sample)", () => { w.SetCurrentDocument(target); w.GoTo(pageKey, force: true); });
-        }
+        Add("Open a PDF…", () => OpenFor(pageKey));
         menu.IsOpen = true;
     }
 
-    /// <summary>The PDF to change, offering a PDF copy of a sample first. Null when cancelled.</summary>
+    /// <summary>The PDF to work on; asks to open one when none is open. Null when cancelled.</summary>
     public static PdfSession? RequireSession(string pageKey, string toolName)
     {
-        var doc = Target;
-        if (doc.Session != null) return doc.Session;
-        var s = FileActions.EnsureEditable(doc, toolName);
-        if (s == null) return null;
-        MainWindow.Instance?.SetCurrentDocument(s.ToDocument());
-        return s;
+        if (Target is { } doc) return doc.Session;
+        if (SelfTest.IsRunning) return null;
+        return OpenFor(pageKey);
     }
 
     /// <summary>Parses page ranges like "1-3, 5, 8-" into 0-based page indexes. Returns null if it doesn't make sense.</summary>

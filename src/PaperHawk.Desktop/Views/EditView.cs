@@ -6,17 +6,29 @@ using PaperHawk.Services;
 
 namespace PaperHawk.Views;
 
-/// <summary>Edit PDF: add text and pictures, watermarks, page numbers, headers and footers, and document properties.</summary>
+/// <summary>Edit PDF: edit the existing text, find and replace, add text and pictures, watermarks, page numbers, headers
+/// and footers.</summary>
 public sealed class EditView : UserControl
 {
     public EditView()
     {
         var root = new StackPanel();
-        root.Children.Add(ToolKit.Header(Ic.Edit, "Edit PDF", "Add text, pictures, watermarks, page numbers and headers and footers."));
+        root.Children.Add(ToolKit.Header(Ic.Edit, "Edit PDF", "Edit the text that's already there, add text, pictures, watermarks, page numbers and headers and footers."));
         root.Children.Add(ToolKit.TargetBar("edit", "Edit PDF"));
 
+        var change = new WrapPanel();
+        change.Children.Add(Ui.LabeledButton("Edit text", Ic.Pencil, () => OpenWith(ViewerTool.EditText), "PrimaryButton").Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        change.Children.Add(Ui.LabeledButton("Find and replace…", Ic.Search, () =>
+        {
+            var s = ToolKit.RequireSession("edit", "Find and replace");
+            if (s == null) return;
+            MainWindow.Instance?.OpenDocument(s.ToDocument());
+            if (MainWindow.Instance?.CurrentPage is ViewerView v) v.FindAndReplace();
+        }).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        root.Children.Add(ToolKit.Card("Change what's already there", Ic.Pencil, "Click any paragraph to fix a typo or rewrite it. The text rewraps in the same spot, in a matching font.", change));
+
         var add = new WrapPanel();
-        add.Children.Add(Ui.LabeledButton("Add a text box", Ic.TextTool, () => OpenWith(ViewerTool.TextBox), "PrimaryButton").Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        add.Children.Add(Ui.LabeledButton("Add a text box", Ic.TextTool, () => OpenWith(ViewerTool.TextBox)).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
         add.Children.Add(Ui.LabeledButton("Add a picture", Ic.Image, () => OpenWith(ViewerTool.Image)).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
         add.Children.Add(Ui.LabeledButton("Draw", Ic.Draw, () => OpenWith(ViewerTool.Draw)).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
         root.Children.Add(ToolKit.Card("Add text and pictures", Ic.TextTool, "Opens the viewer: click where it should go.", add));
@@ -24,8 +36,6 @@ public sealed class EditView : UserControl
         root.Children.Add(WatermarkCard());
         root.Children.Add(PageNumberCard());
         root.Children.Add(HeaderFooterCard());
-        root.Children.Add(ToolKit.Card("Change what's already there", Ic.Pencil, "Editing the existing text with reflow and matching fonts is the biggest piece of Edit PDF, and it's on the way.",
-            ToolKit.Soon("Edit existing text", "Replace pictures", "Links", "Find and replace", "Backgrounds")));
         Content = root;
     }
 

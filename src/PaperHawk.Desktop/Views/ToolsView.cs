@@ -18,33 +18,33 @@ public sealed class ToolsView : UserControl
         ("Create and edit", new PdfTool[]
         {
             new("Create PDF", Ic.CreatePdf, "Make a PDF from pictures, text or blank pages.", "create", Works: true),
-            new("Edit PDF", Ic.Edit, "Add text, pictures, watermarks and page numbers.", "edit", Works: true),
+            new("Edit PDF", Ic.Edit, "Edit the text, add pictures, watermarks and page numbers.", "edit", Works: true),
             new("Combine files", Ic.Combine, "Merge PDFs and pictures into one PDF.", "combine", Works: true),
             new("Organize pages", Ic.Pages, "Reorder, rotate, delete, insert and split pages.", "organize", Works: true),
-            new("Export PDF", Ic.Export, "Save pages as pictures or the text as a file.", "export", Works: true),
+            new("Export PDF", Ic.Export, "Turn a PDF into Word, Excel, PowerPoint or pictures.", "export", Works: true),
             new("Compress PDF", Ic.Compress, "Make a PDF smaller to email or upload.", "compress", Works: true),
         }),
         ("Review and share", new PdfTool[]
         {
             new("Comment", Ic.Comments, "Highlight, underline, add notes and draw.", "comments", Works: true),
-            new("Compare files", Ic.Compare, "See what changed between two versions."),
-            new("Measure", Ic.Ruler, "Measure distances and areas on drawings."),
+            new("Compare files", Ic.Compare, "See what changed between two versions.", "compare", Works: true),
+            new("Measure", Ic.Ruler, "Measure distances, perimeters and areas on drawings.", "measure", Works: true),
             new("Read aloud", Ic.ReadAloud, "Listen to a page with the voices built into Windows.", "readaloud", Works: true),
         }),
         ("Sign and protect", new PdfTool[]
         {
             new("Fill & Sign", Ic.Signature, "Fill in forms and add your signature.", "fillsign", Works: true),
-            new("Request e-signatures", Ic.DocSign, "Send a document to others to sign."),
-            new("Prepare a form", Ic.Form, "Turn a PDF into a fillable form."),
+            new("Request e-signatures", Ic.DocSign, "Send a document to others to sign and follow along.", "request", Works: true),
+            new("Prepare a form", Ic.Form, "Turn a PDF into a fillable form.", "forms", Works: true),
             new("Protect a PDF", Ic.Protect, "Add a password and limit what others can do.", "protect", Works: true),
             new("Redact", Ic.Redact, "Remove private details for good.", "redact", Works: true),
-            new("Certificates", Ic.Certificate, "Sign and check certificate signatures."),
+            new("Certificates", Ic.Certificate, "Sign with a digital ID and check signatures.", "certificates", Works: true),
         }),
         ("Scan and accessibility", new PdfTool[]
         {
-            new("Scan & OCR", Ic.Scan, "Recognize text in scans and make them searchable.", "scan", Works: true),
-            new("Accessibility check", Ic.Accessibility, "Find and fix problems for screen readers."),
-            new("Translate", Ic.Translate, "Translate a whole PDF and keep its layout."),
+            new("Scan & OCR", Ic.Scan, "Scan paper and recognize the text in scans.", "scan", Works: true),
+            new("Accessibility check", Ic.Accessibility, "Find and fix problems for screen readers.", "accessibility", Works: true),
+            new("Translate", Ic.Translate, "Translate a whole PDF and keep its layout.", "translate", Works: true),
         }),
     ];
 
@@ -94,14 +94,24 @@ public sealed class ToolsView : UserControl
     {
         var window = MainWindow.Instance;
         if (window == null) return;
+        // Tools that work in the viewer need an open PDF.
+        if (tool.Module is "comments" or "compress" or "readaloud" or "redact" or "measure" && window.CurrentDocument == null)
+        {
+            if (SelfTest.IsRunning || ToolKit.OpenFor("tools") == null) return;
+        }
+        var doc = window.CurrentDocument!;
         switch (tool.Module)
         {
-            case "comments": window.OpenDocument(window.CurrentDocument, null, RightPanel.Comments); break;
-            case "compress": CompressDialog.Show(window.CurrentDocument); break;
-            case "readaloud": window.OpenDocument(window.CurrentDocument); break;
+            case "comments": window.OpenDocument(doc, null, RightPanel.Comments); break;
+            case "compress": CompressDialog.Show(doc); break;
+            case "readaloud": window.OpenDocument(doc); break;
             case "redact":
-                window.OpenDocument(window.CurrentDocument);
+                window.OpenDocument(doc);
                 if (window.CurrentPage is ViewerView v) v.SetTool(ViewerTool.Redact);
+                break;
+            case "measure":
+                window.OpenDocument(doc);
+                if (window.CurrentPage is ViewerView mv) mv.StartMeasuring(MeasureKind.Distance);
                 break;
             case null: Toaster.Soon(tool.Name); break;
             default: window.GoTo(tool.Module); break;
@@ -121,7 +131,7 @@ public sealed class ToolsView : UserControl
         header.Children.Add(tile);
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(new TextBlock { Text = "All tools", Style = Ui.S("PageTitle") });
-        titles.Children.Add(new TextBlock { Text = "Everything PaperHawk does with a PDF, and what's coming next.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 0) });
+        titles.Children.Add(new TextBlock { Text = "Everything PaperHawk does with a PDF.", Style = Ui.S("Muted"), FontSize = 14, Margin = new Thickness(0, 4, 0, 0) });
         header.Children.Add(titles);
         return header;
     }

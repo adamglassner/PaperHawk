@@ -30,9 +30,11 @@ public sealed class CreateView : UserControl
         }));
         grid.Children.Add(Tile(Ic.Copy, "From the clipboard", "A picture or text you've copied.", "Paste as PDF", FromClipboard));
         grid.Children.Add(Tile(Ic.Page, "Blank PDF", "Empty pages to fill in, sign or draw on.", "Create blank PDF…", Blank));
+        grid.Children.Add(Tile(Ic.Scan, "From a scanner", "Scan paper straight into a PDF, with its text recognized.", "Scan…", () => MainWindow.Instance?.GoTo("scan")));
+        grid.Children.Add(Tile(Ic.Combine, "From several files", "Put PDFs and pictures together into one PDF.", "Combine files…", () => MainWindow.Instance?.GoTo("combine")));
         root.Children.Add(grid);
         root.Children.Add(ToolKit.Card("More ways to create", Ic.Sparkle, null,
-            ToolKit.Soon("Word, Excel and PowerPoint files", "Hawk suite files", "A web page", "A scanner", "The PaperHawk printer for any app")));
+            ToolKit.Soon("Word, Excel and PowerPoint files", "Hawk suite files", "A web page", "The PaperHawk printer for any app")));
         Content = root;
     }
 

@@ -15,8 +15,8 @@ namespace PaperHawk.Views;
 
 public enum ZoomMode { Custom, FitWidth, FitPage }
 public enum PageLayout { Single, TwoPage }
-public enum LeftPanel { None, Thumbnails, Bookmarks, Search }
-public enum RightPanel { None, Comments, Properties }
+public enum LeftPanel { None, Thumbnails, Bookmarks, Search, Tags }
+public enum RightPanel { None, Comments, Properties, Signatures }
 
 public enum ViewerTool
 {
@@ -29,6 +29,8 @@ public enum ViewerTool
     TextBox, Image,
     // Protect
     Redact,
+    // Edit the existing text; measure; place form fields; place a certificate signature
+    EditText, Measure, AddField, SignCertificate,
 }
 
 /// <summary>One match of Find: its page, where it is and a bit of text around it.</summary>
@@ -37,9 +39,9 @@ public sealed record SearchHit(int Page, Rect[] Rects, int Block, string Before,
 /// <summary>
 /// The PDF viewer, laid out like Acrobat: a toolbar on top, a rail with thumbnails, bookmarks and search on the left,
 /// the pages in the middle with floating page and zoom controls, and comments or document properties on the right.
-/// Real PDFs are drawn by pdfium as they scroll into view; sample documents are drawn from their blocks.
+/// Pages are drawn by pdfium as they scroll into view.
 /// </summary>
-public sealed class ViewerView : UserControl
+public sealed partial class ViewerView : UserControl
 {
     public static readonly double[] ZoomSteps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
     private const double PageGap = 18, PadX = 28, PadTop = 22, PadBottom = 96;
@@ -234,16 +236,6 @@ public sealed class ViewerView : UserControl
         ShowDocument(doc, Math.Min(page, doc.Pages.Length));
     }
 
-    /// <summary>The PDF to change, making a PDF copy of a sample first if needed (asks). Null when cancelled.</summary>
-    private PdfSession? Editable(string toolName)
-    {
-        if (Document.Session != null) return Document.Session;
-        var session = FileActions.EnsureEditable(Document, toolName);
-        if (session == null) return null;
-        ShowDocument(session.ToDocument(), CurrentPage);
-        return session;
-    }
-
     private bool Change(Func<byte[], byte[]> change, string what)
     {
         var session = Document.Session;
@@ -323,7 +315,7 @@ public sealed class ViewerView : UserControl
         Rotation = ((Rotation + degrees) % 360 + 360) % 360;
         ApplyZoom();
         GoToPage(CurrentPage);
-        string tip = Document.IsReal ? " To rotate the pages in the file, use Organize pages." : "";
+        string tip = " To rotate the pages in the file, use Organize pages.";
         Toaster.Show(Rotation == 0 ? "Pages are back the right way up." : $"View rotated {Rotation}°.{tip}");
     }
 
@@ -343,15 +335,15 @@ public sealed class ViewerView : UserControl
         ViewerTool.Signature or ViewerTool.Initials => "Fill & Sign",
         ViewerTool.TextBox or ViewerTool.Image => "Edit PDF",
         ViewerTool.Redact => "Redact",
+        ViewerTool.EditText => "Edit text",
+        ViewerTool.Measure => "Measure",
+        ViewerTool.AddField => "Prepare a form",
+        ViewerTool.SignCertificate => "Sign with a digital ID",
         _ => "this tool",
     };
 
     public void SetTool(ViewerTool tool)
     {
-        if (IsEditingTool(tool) && Document.Session == null && !SelfTest.IsRunning)
-        {
-            if (Editable(ToolName(tool)) == null) { tool = ViewerTool.Select; }
-        }
         if ((tool == ViewerTool.Signature && App.Settings.Signature == null) || (tool == ViewerTool.Initials && App.Settings.Initials == null))
         {
             if (SelfTest.IsRunning) { if (tool == ViewerTool.Signature) App.Settings.Signature = new SignatureData { Typed = "Self Test" }; else App.Settings.Initials = new SignatureData { Typed = "ST" }; }
@@ -362,15 +354,16 @@ public sealed class ViewerView : UserControl
         _scroll.Cursor = tool switch
         {
             ViewerTool.Hand => Cursors.Hand,
-            ViewerTool.Select or ViewerTool.Highlight or ViewerTool.Underline or ViewerTool.StrikeOut => Cursors.IBeam,
+            ViewerTool.Select or ViewerTool.Highlight or ViewerTool.Underline or ViewerTool.StrikeOut or ViewerTool.EditText => Cursors.IBeam,
             _ => Cursors.Cross,
         };
         RemoveGhost();
         if (tool is not (ViewerTool.Select or ViewerTool.Highlight or ViewerTool.Underline or ViewerTool.StrikeOut)) ClearSelection();
+        OnToolChanged();
         UpdateStatus();
     }
 
-    private static string ToolHint(ViewerTool t) => t switch
+    private string ToolHint(ViewerTool t) => t switch
     {
         ViewerTool.Note => "Click where the comment should go.",
         ViewerTool.Highlight => "Drag across text to highlight it.",
@@ -387,6 +380,10 @@ public sealed class ViewerView : UserControl
         ViewerTool.TextBox => "Click where the text box should go.",
         ViewerTool.Image => "Click where the picture should go.",
         ViewerTool.Redact => "Drag over what should be removed for good.",
+        ViewerTool.EditText => "Click a paragraph to edit it.",
+        ViewerTool.Measure => _measureKind == MeasureKind.Distance ? "Click two points to measure between them." : "Click each corner, then double-click or press Enter to finish.",
+        ViewerTool.AddField => "Drag a box where the field should go (or click for the usual size).",
+        ViewerTool.SignCertificate => "Drag a box where your signature should go.",
         _ => "",
     };
 
@@ -407,6 +404,7 @@ public sealed class ViewerView : UserControl
             LeftPanel.Thumbnails => BuildThumbnails(),
             LeftPanel.Bookmarks => BuildBookmarks(),
             LeftPanel.Search => BuildSearchPanel(),
+            LeftPanel.Tags => BuildTagsPanel(),
             _ => null,
         };
         _leftPanel.Visibility = panel == LeftPanel.None ? Visibility.Collapsed : Visibility.Visible;
@@ -431,6 +429,7 @@ public sealed class ViewerView : UserControl
         {
             RightPanel.Comments => BuildComments(),
             RightPanel.Properties => BuildProperties(),
+            RightPanel.Signatures => BuildSignaturesPanel(),
             _ => null,
         };
         _rightPanel.Visibility = panel == RightPanel.None ? Visibility.Collapsed : Visibility.Visible;
@@ -441,16 +440,13 @@ public sealed class ViewerView : UserControl
     public void SelectAnnotation(Annotation? annotation)
     {
         SelectedAnnotation = annotation;
-        foreach (var rp in _rendered)
-            foreach (var (a, mark) in rp.Marks)
-                mark.SetResourceReference(Border.BorderBrushProperty, a == annotation ? "Brush.Accent" : "Brush.Transparent");
         foreach (var (a, card) in _commentCards)
             card.SetResourceReference(Border.BorderBrushProperty, a == annotation ? "Brush.Accent" : "Brush.Border");
-        if (Document.IsReal) for (int i = 0; i < _rendered.Count; i++) RefreshOverlay(i);
+        for (int i = 0; i < _rendered.Count; i++) RefreshOverlay(i);
         if (annotation == null) return;
         if (RightPanel != RightPanel.Comments) ShowRightPanel(RightPanel.Comments);
         if (_commentCards.TryGetValue(annotation, out var c)) c.BringIntoView();
-        if (Document.IsReal && !annotation.Area.IsEmpty) ShowSpot(annotation.Page.Number - 1, annotation.Area);
+        if (!annotation.Area.IsEmpty) ShowSpot(annotation.Page.Number - 1, annotation.Area);
         else GoToPage(annotation.Page.Number);
     }
 
@@ -468,7 +464,7 @@ public sealed class ViewerView : UserControl
         _frames.Clear();
         foreach (var page in Document.Pages)
         {
-            var r = PageRenderer.Render(page, interactive: true, SelectAnnotation);
+            var r = PageRenderer.Render(page, interactive: true);
             _rendered.Add(r);
             int index = page.Number - 1;
             r.Paper.MouseLeftButtonDown += (_, e) => OnPageDown(index, e);
@@ -486,7 +482,8 @@ public sealed class ViewerView : UserControl
             };
             System.Windows.Automation.AutomationProperties.SetName(frame, $"Page {page.Number}");
             _frames.Add(frame);
-            if (Document.IsReal) RefreshOverlay(index);
+            RefreshOverlay(index);
+            BuildForms(index);
         }
         ArrangePages();
     }
@@ -588,7 +585,6 @@ public sealed class ViewerView : UserControl
 
     private void ScheduleRender()
     {
-        if (!Document.IsReal) return;
         _renderTimer.Stop();
         _renderTimer.Start();
     }
@@ -597,7 +593,7 @@ public sealed class ViewerView : UserControl
     /// go of pictures far away to save memory.</summary>
     private async Task RenderVisibleAsync()
     {
-        if (!Document.IsReal || !IsLoaded || _renderLoopRunning) return;
+        if (!IsLoaded || _renderLoopRunning) return;
         _renderLoopRunning = true;
         try
         {
@@ -636,7 +632,7 @@ public sealed class ViewerView : UserControl
     /// <summary>Waits until the pages in view are drawn (self-test and screenshots).</summary>
     public async Task WaitForPagesAsync()
     {
-        for (int i = 0; i < 200 && Document.IsReal; i++)
+        for (int i = 0; i < 200; i++)
         {
             await RenderVisibleAsync();
             var (first, last) = VisibleRange();
@@ -647,7 +643,7 @@ public sealed class ViewerView : UserControl
 
     private async Task RenderThumbsAsync()
     {
-        if (!Document.IsReal || _thumbLoopRunning) return;
+        if (_thumbLoopRunning) return;
         _thumbLoopRunning = true;
         try
         {
@@ -690,12 +686,6 @@ public sealed class ViewerView : UserControl
         var rp = _rendered[index];
         var canvas = rp.Overlay;
         canvas.Children.Clear();
-        if (!Document.IsReal)
-        {
-            RefreshSampleSearch();
-            AddGhostIfHere(index);
-            return;
-        }
         // Comment hit areas, so clicking a highlight or note on the page selects it.
         foreach (var a in rp.Page.Annotations)
         {
@@ -740,6 +730,7 @@ public sealed class ViewerView : UserControl
                 b.ToolTip = "Marked for redaction. Apply redactions to remove it for good.";
                 canvas.Children.Add(b);
             }
+        AddFeatureOverlay(index, canvas);
         AddGhostIfHere(index);
     }
 
@@ -751,25 +742,6 @@ public sealed class ViewerView : UserControl
         return b;
     }
 
-    private static readonly Brush SampleHit = Frozen(Color.FromRgb(0xFF, 0xD9, 0x80));
-    private static readonly Brush SampleCurrentHit = Frozen(Color.FromRgb(0xFF, 0xB0, 0x5C));
-    private static readonly Brush SampleMarker = Frozen(Color.FromRgb(0xFF, 0xEF, 0x8A));
-
-    private void RefreshSampleSearch()
-    {
-        if (Document.IsReal) return;
-        for (int p = 0; p < _rendered.Count; p++)
-        {
-            var rp = _rendered[p];
-            for (int b = 0; b < rp.BlockWraps.Count; b++)
-            {
-                int hit = _hits.FindIndex(h => h.Page == p && h.Block == b);
-                bool marked = rp.Page.Annotations.Any(a => a.Block == b && a.Kind == AnnotationKind.Highlight);
-                rp.BlockWraps[b].Background = hit >= 0 ? (hit == SearchIndex ? SampleCurrentHit : SampleHit) : marked ? SampleMarker : Brushes.Transparent;
-            }
-        }
-    }
-
     // ===== Mouse on pages =====
 
     private Point PagePoint(int index, MouseEventArgs e) => e.GetPosition(_rendered[index].Paper);
@@ -779,11 +751,7 @@ public sealed class ViewerView : UserControl
         if (Tool == ViewerTool.Hand) return;
         var p = PagePoint(index, e);
         Focus();
-        if (!Document.IsReal)
-        {
-            if (Tool != ViewerTool.Select) { e.Handled = true; if (Editable(ToolName(Tool)) != null) Toaster.Show("Now try that again on the PDF copy."); }
-            return;
-        }
+        if (FeatureMouseDown(index, p, e)) { e.Handled = true; return; }
         switch (Tool)
         {
             case ViewerTool.Select:
@@ -820,6 +788,8 @@ public sealed class ViewerView : UserControl
             }
             case ViewerTool.Box:
             case ViewerTool.Redact:
+            case ViewerTool.AddField:
+            case ViewerTool.SignCertificate:
             {
                 _dragPage = index;
                 _dragStart = p;
@@ -867,12 +837,15 @@ public sealed class ViewerView : UserControl
                     break;
                 case ViewerTool.Box:
                 case ViewerTool.Redact:
+                case ViewerTool.AddField:
+                case ViewerTool.SignCertificate:
                     ShowDragRect(index, p);
                     break;
             }
             return;
         }
-        if (Document.IsReal) MoveGhost(index, p);
+        FeatureMouseMove(index, p);
+        MoveGhost(index, p);
     }
 
     private void ShowDragRect(int index, Point p)
@@ -931,12 +904,17 @@ public sealed class ViewerView : UserControl
             case ViewerTool.Redact:
                 if (dragRect.Width > 3 && dragRect.Height > 3) MarkRedaction(index, dragRect);
                 break;
+            case ViewerTool.AddField:
+                PlaceField(index, dragRect, p);
+                break;
+            case ViewerTool.SignCertificate:
+                PlaceCertificateSignature(index, dragRect, p);
+                break;
         }
     }
 
     private void OnPageRightClick(int index, MouseButtonEventArgs e)
     {
-        if (!Document.IsReal) return;
         e.Handled = true;
         var menu = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -1391,9 +1369,8 @@ public sealed class ViewerView : UserControl
         if (query.Length == 0) { RefreshAllOverlays(); UpdateSearchPanel(); return; }
         if (LeftPanel != LeftPanel.Search) ShowLeftPanel(LeftPanel.Search);
         UpdateSearchPanel(searching: true);
-        if (Document.IsReal)
         {
-            var file = Document.Session!.File;
+            var file = Document.Session.File;
             int version = _version;
             for (int p = 0; p < PageCount; p++)
             {
@@ -1406,17 +1383,6 @@ public sealed class ViewerView : UserControl
                 _hits.AddRange(found);
                 if (p % 10 == 9) UpdateSearchPanel(searching: true);
             }
-        }
-        else
-        {
-            foreach (var page in Document.Pages)
-                for (int b = 0; b < page.Blocks.Length; b++)
-                {
-                    string text = page.Blocks[b].PlainText;
-                    int at = text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
-                    if (at < 0) continue;
-                    _hits.Add(MakeHit(page.Number - 1, [], b, text, at, query.Length));
-                }
         }
         if (cts.IsCancellationRequested) return;
         SearchIndex = _hits.Count == 0 ? -1 : keepIndex ? Math.Clamp(oldIndex, 0, _hits.Count - 1) : FirstHitFrom(CurrentPage - 1);
@@ -1468,40 +1434,22 @@ public sealed class ViewerView : UserControl
         int old = SearchIndex;
         SearchIndex = index;
         var hit = _hits[index];
-        if (Document.IsReal)
-        {
-            if (old >= 0 && old < _hits.Count) RefreshOverlay(_hits[old].Page);
-            RefreshOverlay(hit.Page);
-            ShowSpot(hit.Page, hit.Rects.Length > 0 ? hit.Rects[0] : new Rect(0, 0, 1, 1));
-        }
-        else
-        {
-            RefreshSampleSearch();
-            GoToPage(hit.Page + 1);
-            if (hit.Block >= 0 && hit.Block < _rendered[hit.Page].BlockWraps.Count)
-            {
-                var wrap = _rendered[hit.Page].BlockWraps[hit.Block];
-                Dispatcher.BeginInvoke(new Action(() => wrap.BringIntoView()), DispatcherPriority.Loaded);
-            }
-        }
+        if (old >= 0 && old < _hits.Count) RefreshOverlay(_hits[old].Page);
+        RefreshOverlay(hit.Page);
+        ShowSpot(hit.Page, hit.Rects.Length > 0 ? hit.Rects[0] : new Rect(0, 0, 1, 1));
         UpdateSearchPanel();
     }
 
     private void RefreshAllOverlays()
     {
-        if (Document.IsReal) for (int i = 0; i < _rendered.Count; i++) RefreshOverlay(i);
-        else RefreshSampleSearch();
+        for (int i = 0; i < _rendered.Count; i++) RefreshOverlay(i);
     }
 
     // ===== Read aloud =====
 
     public string PageText(int index)
     {
-        if (Document.Session is { } s)
-        {
-            try { return s.File.Text(index); } catch { return ""; }
-        }
-        return string.Join("\n", Document.Pages[index].Blocks.Select(b => b.PlainText).Where(t => t.Trim().Length > 0));
+        try { return Document.Session.File.Text(index); } catch { return ""; }
     }
 
     private async Task SpeakAsync(string text)
@@ -1571,7 +1519,7 @@ public sealed class ViewerView : UserControl
                 case Key.Z when !inText: Session?.Undo(); break;
                 case Key.Y when !inText: Session?.Redo(); break;
                 case Key.C when !inText && _selPage >= 0: CopySelection(); break;
-                case Key.A when !inText && Document.IsReal: SelectAllOnPage(CurrentPage - 1); break;
+                case Key.A when !inText: SelectAllOnPage(CurrentPage - 1); break;
                 case Key.OemPlus or Key.Add when !inText: ZoomIn(); break;
                 case Key.OemMinus or Key.Subtract when !inText: ZoomOut(); break;
                 case Key.D0 or Key.NumPad0 when !inText: SetZoomMode(ZoomMode.FitPage); break;
@@ -1601,8 +1549,10 @@ public sealed class ViewerView : UserControl
                 case Key.End: GoToPage(PageCount); break;
                 case Key.H: SetTool(Tool == ViewerTool.Hand ? ViewerTool.Select : ViewerTool.Hand); break;
                 case Key.V: SetTool(ViewerTool.Select); break;
-                case Key.Delete when SelectedAnnotation != null && Document.IsReal: DeleteComment(SelectedAnnotation); break;
+                case Key.Delete when SelectedAnnotation != null: DeleteComment(SelectedAnnotation); break;
+                case Key.Enter when Tool == ViewerTool.Measure: FinishMeasurement(); break;
                 case Key.Escape:
+                    if (CancelFeature()) break;
                     if (_selPage >= 0) ClearSelection();
                     else if (Tool != ViewerTool.Select && Tool != ViewerTool.Hand) SetTool(ViewerTool.Select);
                     else SelectAnnotation(null);
@@ -1619,15 +1569,12 @@ public sealed class ViewerView : UserControl
 
     public void SaveCommand()
     {
-        if (Session is { } s) FileActions.Save(s);
-        else Toaster.Show("Sample documents are built in, so there's nothing to save. Use Save a copy as PDF in the ⋯ menu.");
+        FileActions.Save(Document.Session);
     }
 
     public void SaveAsCommand()
     {
-        if (Session is { } s) { FileActions.SaveAs(s); return; }
-        var copy = FileActions.EnsureEditable(Document, "Save as");
-        if (copy != null) { ShowDocument(copy.ToDocument(), CurrentPage); FileActions.SaveAs(copy); }
+        FileActions.SaveAs(Document.Session);
     }
 
     public void PrintCommand()
@@ -1638,8 +1585,6 @@ public sealed class ViewerView : UserControl
 
     private void EditProperties()
     {
-        var session = Editable("Document properties");
-        if (session == null) return;
         var d = Document;
         var body = new StackPanel { Width = 400 };
         var title = new TextBox { Text = d.Title };
@@ -1663,7 +1608,7 @@ public sealed class ViewerView : UserControl
 
     public void DeleteComment(Annotation a)
     {
-        if (!Document.IsReal || a.Index < 0) return;
+        if (a.Index < 0) return;
         if (Change(b => PdfOps.RemoveAnnotation(b, a.Page.Number - 1, a.Index), "Delete comment"))
             Toaster.Show("Comment deleted. Ctrl+Z brings it back.");
     }
@@ -1679,7 +1624,7 @@ public sealed class ViewerView : UserControl
         }
         var w = MainWindow.Instance;
         Add("Open a PDF…   Ctrl+O", FileActions.OpenWithDialog);
-        Add(Document.IsReal ? "Save as…   Ctrl+Shift+S" : "Save a copy as PDF…", SaveAsCommand);
+        Add("Save as…   Ctrl+Shift+S", SaveAsCommand);
         Add("Print…   Ctrl+P", PrintCommand);
         menu.Items.Add(new Separator());
         Add("Organize pages", () => w?.GoTo("organize"));
@@ -1689,7 +1634,7 @@ public sealed class ViewerView : UserControl
         Add("Recognize text (OCR)", () => w?.GoTo("scan"));
         menu.Items.Add(new Separator());
         Add("Document properties…", EditProperties);
-        if (Document.IsReal) Add("Close document", () => w?.CloseDocument(Document));
+        Add("Close document", () => w?.CloseDocument(Document));
         menu.IsOpen = true;
     }
 
@@ -1739,6 +1684,7 @@ public sealed class ViewerView : UserControl
         right.Children.Add(more);
         right.Children.Add(Ui.Separator().Also(s => { s.Height = 22; s.Margin = new Thickness(6, 4, 6, 4); }));
         right.Children.Add(PanelButton(RightPanel.Comments, Ic.Comments, "Comments"));
+        right.Children.Add(PanelButton(RightPanel.Signatures, Ic.Certificate, "Signatures"));
         right.Children.Add(PanelButton(RightPanel.Properties, Ic.Info, "Document properties"));
         DockPanel.SetDock(right, Dock.Right);
         dock.Children.Add(right);
@@ -1763,6 +1709,11 @@ public sealed class ViewerView : UserControl
         markup.Children.Add(ToolRadio(ViewerTool.Draw, Ic.Draw, "Draw"));
         markup.Children.Add(ToolRadio(ViewerTool.Box, Ic.Shapes, "Draw a box"));
         groups.Children.Add(Group(markup));
+
+        var extra = new StackPanel { Orientation = Orientation.Horizontal };
+        extra.Children.Add(ToolRadio(ViewerTool.EditText, Ic.Pencil, "Edit text: click a paragraph to change it"));
+        extra.Children.Add(ToolRadio(ViewerTool.Measure, Ic.Ruler, "Measure distances, perimeters and areas"));
+        groups.Children.Add(Group(extra));
 
         var work = new StackPanel { Orientation = Orientation.Horizontal };
         Button? sign = null, edit = null;
@@ -1801,6 +1752,13 @@ public sealed class ViewerView : UserControl
         change.Click += (_, _) => { if (SignatureDialog.Ask(false, App.Settings.Signature) != null) SetTool(ViewerTool.Signature); };
         menu.Items.Add(change);
         menu.Items.Add(new Separator());
+        var cert = new MenuItem { Header = "Sign with a digital ID…" };
+        cert.Click += (_, _) => StartCertificateSigning();
+        menu.Items.Add(cert);
+        var request = new MenuItem { Header = "Request signatures from others…" };
+        request.Click += (_, _) => MainWindow.Instance?.GoTo("request");
+        menu.Items.Add(request);
+        menu.Items.Add(new Separator());
         var size = new MenuItem { Header = $"Text size: {App.Settings.FillTextSize:0} pt…" };
         size.Click += (_, _) =>
         {
@@ -1825,15 +1783,17 @@ public sealed class ViewerView : UserControl
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        Add("Edit text", () => SetTool(ViewerTool.EditText));
+        Add("Find and replace…", FindAndReplace);
+        menu.Items.Add(new Separator());
         Add("Add a text box", () => SetTool(ViewerTool.TextBox));
         Add("Add a picture", () => SetTool(ViewerTool.Image));
         menu.Items.Add(new Separator());
         Add("Watermark, page numbers, header and footer…", () => MainWindow.Instance?.GoTo("edit"));
         Add("Redact (black out)", () => SetTool(ViewerTool.Redact));
         Add("Organize pages", () => MainWindow.Instance?.GoTo("organize"));
+        Add("Prepare a form (add fields)", () => StartFieldPlacement(null));
         Add("Document properties…", EditProperties);
-        menu.Items.Add(new Separator());
-        Add("Edit the existing text (coming soon)", () => Toaster.Soon("Editing the text already in a PDF"));
         menu.IsOpen = true;
     }
 
@@ -1897,17 +1857,6 @@ public sealed class ViewerView : UserControl
             menu.Items.Add(item);
         }
         if (open.Count > 0) menu.Items.Add(new Separator());
-        foreach (var d in SampleDocs.Recent)
-        {
-            var header = new StackPanel { Orientation = Orientation.Horizontal };
-            header.Children.Add(Ui.Dot(d.Color, 10).Also(x => x.Margin = new Thickness(2, 0, 12, 0)));
-            header.Children.Add(new TextBlock { Text = d.Title + "  (sample)", FontWeight = d == Document ? FontWeights.SemiBold : FontWeights.Normal });
-            var item = new MenuItem { Header = header };
-            var target = d;
-            item.Click += (_, _) => ShowDocument(target, target.LastPage);
-            menu.Items.Add(item);
-        }
-        menu.Items.Add(new Separator());
         var openItem = new MenuItem { Header = "Open a PDF file…   Ctrl+O" };
         openItem.Click += (_, _) => FileActions.OpenWithDialog();
         menu.Items.Add(openItem);
@@ -1956,7 +1905,7 @@ public sealed class ViewerView : UserControl
         sp.Children.Add(RailButton(LeftPanel.Search, Ic.Search, "Find (Ctrl+F)"));
         sp.Children.Add(RailSoon("Attachments", Ic.Attach));
         sp.Children.Add(RailSoon("Layers", Ic.Layers));
-        sp.Children.Add(RailSoon("Accessibility tags", Ic.Accessibility, "Accessibility tags"));
+        sp.Children.Add(RailButton(LeftPanel.Tags, Ic.Accessibility, "Accessibility tags (reading order)"));
         rail.Child = sp;
         return rail;
     }
@@ -1984,7 +1933,8 @@ public sealed class ViewerView : UserControl
     {
         string? glyph = null, text = null;
         var actions = new List<Button>();
-        if (_redactions.Count > 0)
+        if (FeatureBanner(ref glyph, ref text, actions)) { }
+        else if (_redactions.Count > 0)
         {
             int n = _redactions.Values.Sum(l => l.Count);
             glyph = Ic.Redact;
@@ -1998,23 +1948,37 @@ public sealed class ViewerView : UserControl
             text = "This PDF is a scanned picture, so its text can't be searched or copied yet.";
             actions.Add(Ui.LabeledButton("Recognize text", Ic.Scan, () => _ = RecognizeAllAsync(), "PrimaryButton"));
         }
-        else if (Document.IsScan && !Document.IsReal)
-        {
-            glyph = Ic.Scan;
-            text = "This sample is a scanned picture. Make a PDF copy of it to try text recognition.";
-            actions.Add(Ui.LabeledButton("Make a PDF copy", Ic.CreatePdf, () => Editable("Scan & OCR"), "PrimaryButton"));
-        }
         else if (Document.NeedsSignature)
         {
             glyph = Ic.Signature;
-            text = "Your signature is requested. Signature fields are marked \"Sign here\".";
-            actions.Add(Ui.LabeledButton("Sign now", Ic.Signature, () => SetTool(ViewerTool.Signature), "PrimaryButton"));
+            var mine = Document.Fields.FirstOrDefault(f => f.NeedsSigning);
+            text = Document.RequestedBy.Length > 0
+                ? $"{Document.RequestedBy} asked for your signature. Click a \"Sign here\" field to sign."
+                : "This PDF has signature fields. Click a \"Sign here\" field to sign.";
+            if (mine != null) actions.Add(Ui.LabeledButton("Go to the first one", Ic.Signature, () => ShowSpot(mine.Page, mine.Area), "PrimaryButton"));
+        }
+        else if (Document.RequestedBy.Length > 0 && Document.Fields.Any(f => f.Kind == FieldKind.Signature) && !Document.NeedsSignature && Document.RequestedByEmail.Length > 0 && !IsMyRequest())
+        {
+            glyph = Ic.CheckCircle;
+            text = $"Signed. Send it back to {Document.RequestedBy}.";
+            actions.Add(Ui.LabeledButton("Send it back", Ic.Mail, () => _ = SendBackAsync(), "PrimaryButton"));
+        }
+        else if (Document.HasSignatures)
+        {
+            var checks = Signatures();
+            bool ok = checks.Count > 0 && checks.All(c => c.Valid);
+            glyph = ok ? Ic.Verified : Ic.Warning;
+            text = checks.Count == 0 ? "This PDF has signatures PaperHawk couldn't check."
+                : ok ? $"Signed by {string.Join(", ", checks.Select(c => c.Signer).Distinct())}. {(checks.Count == 1 ? "The signature is" : "All signatures are")} valid{(checks.All(c => c.Trusted) ? "" : " (identity not verified)")}."
+                : "At least one signature is broken or the PDF was changed after signing.";
+            actions.Add(Ui.LabeledButton("Signature details", Ic.Certificate, () => ShowRightPanel(RightPanel.Signatures), ok ? "GhostButton" : "PrimaryButton"));
         }
         else if (Document.IsForm)
         {
             glyph = Ic.Form;
-            text = "This document has form fields you can fill in. They're shaded blue.";
-            actions.Add(Ui.LabeledButton("Fill in", Ic.TextTool, () => SetTool(ViewerTool.Text), "PrimaryButton"));
+            text = "This PDF has form fields. Click a field to fill it in; they're shaded blue.";
+            var first = Document.Fields.FirstOrDefault(f => f.Kind != FieldKind.Signature);
+            if (first != null) actions.Add(Ui.LabeledButton("Go to the first field", Ic.TextTool, () => { ShowSpot(first.Page, first.Area); FocusField(first.Name); }, "PrimaryButton"));
         }
         if (text == null) { _banner.Content = null; return; }
         var border = new Border { Padding = new Thickness(18, 8, 14, 8), BorderThickness = new Thickness(0, 0, 0, 1) };
@@ -2215,7 +2179,7 @@ public sealed class ViewerView : UserControl
             var b = new Button { Style = Ui.S("BaseButton"), Content = sp, Padding = new Thickness(8, 8, 8, 6), Margin = new Thickness(8, 0, 8, 2), ToolTip = $"Page {page.Number}" };
             int n = page.Number;
             b.Click += (_, _) => GoToPage(n);
-            if (Document.IsReal) b.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowThumbMenu(b, n - 1); };
+            b.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowThumbMenu(b, n - 1); };
             System.Windows.Automation.AutomationProperties.SetName(b, $"Page {page.Number}");
             list.Children.Add(b);
         }
@@ -2226,7 +2190,6 @@ public sealed class ViewerView : UserControl
 
     private void ShowThumbMenu(FrameworkElement anchor, int index)
     {
-        if (Editable("Organize pages") == null) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         void Add(string header, Action action, bool enabled = true)
         {
@@ -2311,7 +2274,7 @@ public sealed class ViewerView : UserControl
     {
         if (_searchResults == null || _searchSummary == null || LeftPanel != LeftPanel.Search) return;
         _searchSummary.Text = searching ? "Searching…"
-            : SearchQuery.Length == 0 ? (Document.IsScan && Document.IsReal && Session?.File.OcrText.Count == 0 ? "This is a scan. Recognize its text to search it." : "Type a word or phrase and press Enter.")
+            : SearchQuery.Length == 0 ? (Document.IsScan && Session?.File.OcrText.Count == 0 ? "This is a scan. Recognize its text to search it." : "Type a word or phrase and press Enter.")
             : _hits.Count == 0 ? "No matches."
             : $"{SearchIndex + 1} of {_hits.Count} match{(_hits.Count == 1 ? "" : "es")}";
         _searchResults.Children.Clear();
@@ -2385,7 +2348,7 @@ public sealed class ViewerView : UserControl
         head.Children.Add(who);
         sp.Children.Add(head);
 
-        string quote = a.Block >= 0 && a.Block < a.Page.Blocks.Length ? a.Page.Blocks[a.Block].PlainText : a.Quote;
+        string quote = a.Quote;
         if (quote.Length > 110) quote = quote[..107].TrimEnd() + "…";
         if (a.Kind is AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.StrikeOut && quote.Length > 0)
         {
@@ -2396,24 +2359,9 @@ public sealed class ViewerView : UserControl
         }
         if (a.Text.Length > 0) sp.Children.Add(Ui.Wrap(a.Text, size: 13, lineHeight: 19));
         else sp.Children.Add(Ui.Text(a.Kind == AnnotationKind.Highlight ? "Highlighted, no comment" : a.KindLabel, muted: true, size: 12.5));
-        foreach (var reply in a.Replies)
-        {
-            int colon = reply.IndexOf(':');
-            var r = new StackPanel { Margin = new Thickness(14, 10, 0, 0) };
-            r.Children.Add(Ui.Text(colon > 0 ? reply[..colon] : "Reply", size: 12, weight: FontWeights.SemiBold));
-            r.Children.Add(Ui.Wrap(colon > 0 ? reply[(colon + 1)..].Trim() : reply, size: 12.5, lineHeight: 18));
-            sp.Children.Add(r);
-        }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-8, 6, 0, -6) };
-        if (Document.IsReal)
-        {
-            actions.Children.Add(new Button { Style = Ui.S("LinkButton"), Content = "Edit" }.Also(b => b.Click += (_, _) => EditComment(a)));
-            actions.Children.Add(new Button { Style = Ui.S("LinkButton"), Content = "Delete" }.Also(b => b.Click += (_, _) => DeleteComment(a)));
-        }
-        else
-        {
-            actions.Children.Add(new Button { Style = Ui.S("LinkButton"), Content = "Reply" }.Also(b => b.Click += (_, _) => Toaster.Show("Sample comments are read-only. Open your own PDF to comment.")));
-        }
+        actions.Children.Add(new Button { Style = Ui.S("LinkButton"), Content = "Edit" }.Also(b => b.Click += (_, _) => EditComment(a)));
+        actions.Children.Add(new Button { Style = Ui.S("LinkButton"), Content = "Delete" }.Also(b => b.Click += (_, _) => DeleteComment(a)));
         sp.Children.Add(actions);
 
         var card = new Border { Style = Ui.S("Card"), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 10), Child = sp, Cursor = Cursors.Hand };
@@ -2463,7 +2411,7 @@ public sealed class ViewerView : UserControl
         Pair("Keywords", d.Keywords);
         Pair("Type", d.Kind);
         Section("FILE");
-        Pair("Location", d.IsReal ? d.Folder : $@"This PC\{d.Folder}");
+        Pair("Location", d.Folder);
         Pair("Size", d.SizeText);
         Pair("Pages", d.PageCountText);
         Pair("Page size", d.PageSizeText);
@@ -2474,7 +2422,6 @@ public sealed class ViewerView : UserControl
         Pair("Made with", d.Producer);
         Pair("Security", d.Security);
         Pair("Comments", d.CommentCount == 0 ? "None" : d.CommentCount.ToString());
-        if (!d.IsReal) Pair("Fonts", d.IsScan ? "None (picture only)" : $"{d.Font}, embedded");
         sp.Children.Add(Ui.LabeledButton("Edit properties", Ic.Pencil, EditProperties).Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 6, 0, 0); }));
         return PanelShell("Document properties", null, sp);
     }
@@ -2502,9 +2449,8 @@ public sealed class ViewerView : UserControl
         if (Rotation != 0) text += $"  ·  view rotated {Rotation}°";
         if (IsEditingTool(Tool)) text += $"  ·  {ToolHint(Tool)} Esc to stop.";
         _status.Text = text;
-        _statusRight.Text = d.Session is { } s
-            ? (s.IsDirty ? "Unsaved changes" : s.FilePath != null ? "Saved" : "Not saved yet") + (s.Password != null ? "  ·  password protected" : "")
-            : "Sample document: built in, read-only";
+        var s = d.Session;
+        _statusRight.Text = (s.IsDirty ? "Unsaved changes" : s.FilePath != null ? "Saved" : "Not saved yet") + (s.Password != null ? "  ·  password protected" : "");
         UpdateCommands();
         UpdateDocButton();
     }
