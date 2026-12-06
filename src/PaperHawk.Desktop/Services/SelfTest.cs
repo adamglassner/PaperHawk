@@ -29,7 +29,7 @@ public static class SelfTest
     private static void Fail(string what, Exception ex)
     {
         _failures++;
-        Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message}");
+        Write($"FAIL  {what}: {ex.GetType().Name}: {ex.Message.Replace("\r", "").Replace("\n", " ⏎ ")}");
     }
 
     /// <summary>Adds a line and rewrites the output file, so a hang still shows how far the test got.</summary>

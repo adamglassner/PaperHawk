@@ -300,7 +300,8 @@ public sealed class PdfFile : IDisposable
             if (i > 0 && c.C != '\n' && chars[i - 1].C is not ('\n' or '\r' or ' ') && c.Box.Height > 0 && chars[i - 1].Box.Height > 0)
             {
                 var prev = chars[i - 1].Box;
-                if (c.Box.Top > prev.Bottom - prev.Height * 0.2 || c.Box.Right < prev.Left - prev.Height) sb.Append('\n');
+                double dy = (c.Box.Top + c.Box.Height / 2) - (prev.Top + prev.Height / 2);
+                if (dy > Math.Max(c.Box.Height, prev.Height) * 0.9 || (c.Box.Right < prev.Left - Math.Max(c.Box.Height, prev.Height) * 3 && Math.Abs(dy) < prev.Height)) sb.Append('\n');
             }
             sb.Append(c.C);
         }
