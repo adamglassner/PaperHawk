@@ -39,7 +39,6 @@ public static class SelfTest
         try { File.WriteAllLines(OutputFile!, Lines); } catch { /* try again with the next line */ }
     }
 
-    private static Task Step(string what) { Write($"....  {what}"); return Task.CompletedTask; }
 
     private static async Task Check(string what, Func<Task> action)
     {

@@ -113,20 +113,6 @@ jobs:
           elseif ($p.ExitCode -ne 0) { Write-Host "::warning::Screenshot run reported $($p.ExitCode) problem(s)" }
           Get-ChildItem screenshots -Filter *.error.txt | ForEach-Object { Write-Host "::warning::$($_.Name): $(((Get-Content $_ -Raw) -split "`n" | Select-Object -First 3) -join ' | ')" }
 
-      # TEMPORARY (development only): share screenshots on a throwaway branch for review. Removed before release.
-      - name: Share screenshots for review
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/v0.2-dev'
-        shell: pwsh
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'shots'
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item screenshots/* $dir
-          Set-Location $dir
-          git init -q -b ci-screenshots-tmp
-          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git add -A; git commit -q -m "screenshots"
-          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots-tmp
-
       - uses: actions/upload-artifact@v4
         with:
           name: PaperHawk-${{ steps.ver.outputs.version }}
